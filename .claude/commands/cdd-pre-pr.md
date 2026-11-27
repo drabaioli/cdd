@@ -12,7 +12,7 @@ BASE_BRANCH=$(cdd-state get base_branch 2>/dev/null)
 for c in .cdd/code-host ~/.cdd/adapters/code-host; do [ -e "$c" ] && { CODE_HOST="$c"; break; }; done
 ```
 
-**The code-host adapter is resolved once, here, and checked once, at its first use** — below when no base is recorded, else in §11. The check: the file is executable, and `"$CODE_HOST" describe` exits 0, parses as JSON, and reports `capability` `code-host` and `contract` `1`. If it passes and is the machine rung (`~/.cdd/adapters/code-host`), say so in one line with its `backend`, once. If it fails, the adapter is installed but broken: say so in **one line** naming its path. Here that **stops the session**; in §11 it only blocks the PR. Never fall back to git or route around it.
+**The code-host adapter is resolved once, here, and checked once, at its first use** — below when no base is recorded, else by the PR opener in §11. The check: the file is executable, and `"$CODE_HOST" describe` exits 0, parses as JSON, and reports `capability` `code-host` and `contract` `1`. If it passes and is the machine rung (`~/.cdd/adapters/code-host`), say so in one line with its `backend`, once. If it fails, the adapter is installed but broken: say so in **one line** naming its path. Here that **stops the session**; in §11 it only blocks the PR. Never fall back to git or route around it.
 
 If `$BASE_BRANCH` is empty and `$CODE_HOST` is set, check the adapter now, then take its answer:
 
@@ -189,39 +189,20 @@ Then advance the task **state record** (advisory): run `cdd-state set checks_pas
 
 ## 11. Open PR (optional)
 
-After the checklist, offer to open the PR. This is human-gated — never open a PR without explicit confirmation.
+After the checklist, offer to open the PR. This is human-gated — never push or open a PR without explicit confirmation.
 
-**Code host.** Use the adapter §0 resolved. If §0 did not check it (a base was recorded), check it now as §0 describes; broken → say so in one line naming its path and **do not open the PR** (the checklist still stands). With none resolved, print `No code-host adapter is installed; run /cdd-retrofit in this project to install one.` and **skip this step** (the checklist still stands). An adapter carries its own authentication: when that is missing, the adapter's own error line is what the user sees.
+**Prepare it.** If `.claude/agents/cdd-pr-opener.md` is missing, print `The PR opener (.claude/agents/cdd-pr-opener.md) is not installed; run /cdd-retrofit in this project to install it.` and **skip this step** (the checklist still stands). Otherwise spawn the `cdd-pr-opener` subagent with its brief: `$BASE_BRANCH`; `$CODE_HOST`, or none, and whether §0 checked it; the handoff and plan paths; step 3's verdict on the requirements; what step 5 says the PR summary must carry; and step 8's drift count. Its definition holds the checks, the per-issue judgement and the body rules.
 
-**If the branch already has an open PR, stop here.** If the adapter's `describe.verbs` has `pr-for-branch`, run `"$CODE_HOST" pr-for-branch "$(git rev-parse --abbrev-ref HEAD)"` (a JSON array, newest first) and keep the entries whose `state` is `open`. If the verb is undeclared, it exits 3, or it fails, fall back to `cdd-state get pr` (empty when there is no record or no PR). If either finds a PR, print `PR #<ref> is already open — push to update it.` and skip the rest of this step: no offer to open a PR, no close lines. The checklist still stands.
+- `STOP: <line>` → print the line and skip the rest of this step (the checklist still stands).
+- Otherwise record its partial references without asking — `cdd-state partial-refs <ref>...`, with no refs when none is partial — and if that call fails, say in one line that `cdd-worktree-done` will still close the partial issues after the merge. Print its `CONFIRM:` lines.
 
-If §8 found upstream drift, restate the recommendation to run `/cdd-merge-base` before opening the PR, and let the user decide whether to proceed anyway.
+Ask: **"Open a PR now?"** Do not pre-show the title or body, and do not print manual PR instructions. If the human reverses a complete/partial call there, re-run `cdd-state partial-refs` with the amended set and swap that reference's body line under the opener's rules: its returned `token` for one now complete, a `Part of` line for one now partial.
 
-Ask: **"Open a PR now?"** Do not pre-show a title or body, and do not print manual PR instructions — just ask whether to proceed.
+- **On yes**:
+  1. If `BASE:` says the base is not on the remote, **stop and ask**: push the base branch first, retarget the PR at the default branch, or abort.
+  2. Push the branch: `git push -u origin "$(git rev-parse --abbrev-ref HEAD)"`. If it fails, say in one line that the PR was not opened, quoting git's error, and stop; never retry another way (no `--force`).
+  3. Run `"$CODE_HOST" pr-create --title "<title>" --body "<body>"`, adding `--base "$BASE_BRANCH"` unless `BASE:` is `default`, and print the returned `.url`; the new PR's number is its `.ref`. An exit 3 → say in one line that this code host's adapter cannot open PRs. Any other failure → say in one line that the PR was not opened, quoting the adapter's error line (a missing authentication shows here), and never retry another way.
+  4. Advance the task **state record**: `cdd-state set pr_open --pr NN` with the new PR's number.
+- **On no**: stop; nothing is pushed. The checklist already stands on its own.
 
-- **On yes**: derive a title from the branch/commits and a body from the change summary. **Target the PR at the task's base branch:** if `$BASE_BRANCH` differs from the platform default (`git symbolic-ref --quiet --short refs/remotes/origin/HEAD | sed 's#^origin/##'`, a bare name like `$BASE_BRANCH`), the PR must set `--base "$BASE_BRANCH"` — but first confirm the base exists on the remote (`git ls-remote --exit-code --heads origin "$BASE_BRANCH"`). If it does not (e.g. the task stacks on a never-pushed local base branch), **stop and ask** the user: push the base branch first, retarget the PR at the default branch, or abort. Derive the body's close lines as described under **Close lines** below. Then open it, adding `--base "$BASE_BRANCH"` when the base differs from the default:
-  If the adapter's `describe.verbs` lacks `pr-create`, say in one line that this code host's adapter cannot open PRs, and do not open one. Otherwise run `"$CODE_HOST" pr-create --title "<title>" --body "<body>"` and print the returned `.url`; the new PR's number is its `.ref`. An exit 3 reads as the undeclared case; any other failure → say in one line that the PR was not opened, quoting the adapter's error line, and never retry another way.
-
-  Once a PR is open, advance the task **state record**: run `cdd-state set pr_open --pr NN` with the new PR's number.
-- **On no**: stop. The checklist already stands on its own.
-
-**Close lines.** The body carries one close line per reference the task was sourced from, except one this PR does only part of. Read the recorded references first:
-
-```bash
-cdd-state get issue_refs    # one reference per line; empty when none were recorded
-```
-
-- **Non-empty**: resolve the tracker down the ladder — project, then machine — and take the first file present:
-
-  ```bash
-  for c in .cdd/tracker ~/.cdd/adapters/tracker; do [ -e "$c" ] && { echo "$c"; break; }; done
-  ```
-
-  If one resolved but is broken — not executable, or its `describe` exits non-zero, does not parse, or reports another `capability` or an unsupported `contract` — say so in one line naming it and emit **no close lines**; do not guess a `Closes #` syntax. The PR itself can still be opened.
-
-  If the machine rung (`~/.cdd/adapters/tracker`) resolved, say so in one line, once, before the first call — not once per reference. Then **judge each reference**, whatever verbs the adapter declares: run `<adapter> issue-read <ref>` and compare what the issue asks (its body and the decisions in its comments) with what the branch delivers — the step 1 diff, and the handoff requirements as step 3 checked them. Complete → its close line, and nothing said. A reference whose issue the diff promotes to a roadmap phase — it adds a phase whose task lines cite that reference — is complete, whether or not it does any of the phase's lines. Incomplete, or you cannot tell (the read failed) → **partial**: no close line; the body gets `Part of <its .url, else the ref> — left for later: <what is left>`. Never put a closing word (any form of close, fix, resolve or implement) right before a partial reference anywhere in the body, nor a `#` word on its line. Record the partial set without asking — `cdd-state partial-refs <ref>...`, with no refs when none is partial — and if that call fails, say in one line that `cdd-worktree-done` will still close the partial issues after the merge. At the confirmation, add one line per partial reference: it stays open, and what is left, or that you could not tell. If the human reverses either call there, re-run `cdd-state partial-refs` with the amended set and swap that reference's line.
-
-  Then, per complete reference, run `<adapter> issue-close-token <ref>` and append its `.token` to the body — one line each, in recorded order. With nothing resolved, emit **no close lines** and say in one line `No tracker adapter is installed; run /cdd-retrofit in this project to install one.` — the PR still opens, and the issues stay open to close by hand. An adapter that does not declare `issue-close-token` in its `describe.verbs` yields **no close lines at all** — say so in one line rather than guessing a syntax.
-
-  **Then say what those lines will actually do**, once, before asking to open the PR. When the tracker's and the code host's `describe.backend` are the same (`github`, `gitlab`), the code host closes the issue on merge — say that plainly, adding GitLab's caveat when it is `gitlab`: it closes only on a merge into the default branch, and only while the project's "Auto-close referenced issues on default branch" setting is on (the default). Otherwise the line fires only if the tracker's own code-host integration is installed and watching this repo (Jira's DVCS connector, say); name that condition rather than implying the issue will close.
-- **Empty**: **no close lines.** Do not derive references from the branch name. If `cdd-state get stage` is empty too, there is no record here (unsynced or reaped): say so in one line at the confirmation step; the PR still opens, and the issues stay open to close by hand.
+**Close lines.** The body carries one close line per reference the task was sourced from, except one this PR does only part of. The opener reads the references (`cdd-state get issue_refs`) and phrases each line through the tracker's `issue-close-token`; its definition holds the rules.

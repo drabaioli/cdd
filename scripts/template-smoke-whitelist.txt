@@ -49,3 +49,7 @@
 <which check-runner gates to run, which assertions or tests to add or extend>
 <its .url, else the ref>
 <what is left>
+<line>
+<path>
+<token, or none>
+<tracker>

@@ -1,0 +1,55 @@
+# 0038: Push and prepare the PR in a guarded subagent
+
+**Status:** Accepted
+
+## Context
+
+- `/cdd-pre-pr` step 11 opens the PR but never pushed the branch, and no earlier session does:
+  `cdd-worktree` creates it locally. The code host's `pr-create` needs a pushed branch (the
+  GitHub adapter fails with "no pushed branch"; the GitLab contract says the same), so the
+  step failed on every first PR (#184).
+- Step 11 holds the command's most intricate rules — tracker resolution, the per-issue
+  complete/partial judgement, close tokens, per-backend merge semantics — and runs last, when
+  the session's context is fullest (#188).
+- Until now only `/cdd-process-pr` pushed (process doc §2.11, §4.1), and every agent CDD shipped
+  was read-only (§2.17).
+
+## Decision
+
+1. **`/cdd-pre-pr` pushes the branch on the human's yes to opening the PR**, immediately before
+   `pr-create`, and the confirmation says so. The yes already approves publishing; the push is
+   the PR's precondition; a "no" pushes nothing, and a failed push opens nothing and is never
+   retried another way. `/cdd-pre-pr` becomes the second pushing session, beside
+   `/cdd-process-pr`.
+2. **A subagent, `cdd-pr-opener`, prepares the whole PR from a clean context**: the code-host
+   checks, an already-open PR, the base on the remote, the tracker, each recorded issue's
+   judgement, the close tokens, the title and the body. It returns one stop line or a ready
+   confirmation. The ask and every write — recording partial references, the push, `pr-create`,
+   the state record — stay in the main session.
+3. **It is the first shipped agent with a shell**, held to read-only commands by a shipped
+   per-agent `PreToolUse` hook on Bash, `.claude/hooks/cdd-pr-opener-guard.sh`: git reads, the
+   adapters' read verbs, `cdd-state get`, `test` and `ls`, one per call; anything else, or
+   anything chained, redirected or substituted, is denied. Other sessions' calls pass untouched.
+   Issue text is untrusted input, and this agent reads it beside a shell.
+4. **A tree without the agent file** (not yet upgraded) skips opening the PR and points at
+   `/cdd-retrofit`.
+
+## Rejected alternatives
+
+- A separate open-PR command: it turns one yes into a new session to launch (#188).
+- A draft-only subagent with file tools alone, fed staged copies of the diff and issues: it moves
+  only the wording, and leaves the tracker, adapter and close-token rules in the full context.
+- A shell-capable subagent held by its instructions only: an issue body could talk it into a
+  write.
+- A `/cdd-pre-pr open` mode that skips to step 11: left out by the human when scoping.
+
+## Consequences
+
+- The guard matches command text, like allow rules: it is a tight allowlist that refuses shell
+  metacharacters and file-writing git options, and a gate (`pr-opener-guard`) tests it. The
+  ship-time assertion allows Bash for this agent only, and only while the hook ships and is
+  wired.
+- The guard depends on Claude Code firing `PreToolUse` hooks for a subagent's Bash calls with
+  `agent_type` set to the agent's name, as it does for the researcher's fetches (ADR 0015).
+- Every Bash call in every session now runs the hook; for anything but the opener it exits at
+  once.
