@@ -191,18 +191,19 @@ Then advance the task **state record** (advisory): run `cdd-state set checks_pas
 
 After the checklist, offer to open the PR. This is human-gated — never push or open a PR without explicit confirmation.
 
-**Prepare it.** If `.claude/agents/cdd-pr-opener.md` is missing, print `The PR opener (.claude/agents/cdd-pr-opener.md) is not installed; run /cdd-retrofit in this project to install it.` and **skip this step** (the checklist still stands). Otherwise spawn the `cdd-pr-opener` subagent with its brief: `$BASE_BRANCH`; `$CODE_HOST`, or none, and whether §0 checked it; the handoff and plan paths; step 3's verdict on the requirements; what step 5 says the PR summary must carry; and step 8's drift count. Its definition holds the checks, the per-issue judgement and the body rules.
+Ask: **"Open a PR now? Yes pushes `<branch>` to origin."** Do not pre-show the title or body, and do not print manual PR instructions. **On no**: stop; nothing is pushed. The checklist already stands on its own.
 
-- `STOP: <line>` → print the line and skip the rest of this step (the checklist still stands).
+**On yes, prepare it.** Spawn the `cdd-pr-opener` subagent with its brief: `$BASE_BRANCH`; `$CODE_HOST`, or none, and whether §0 checked it; the handoff and plan paths; step 3's verdict on the requirements; and what step 5 says the PR summary must carry. Its definition holds the checks, the per-issue judgement and the body rules. If the spawn fails because no `cdd-pr-opener` agent exists (a project not yet upgraded), print `The PR opener (.claude/agents/cdd-pr-opener.md) is not installed; run /cdd-retrofit in this project to install it.` and skip the rest of this step; never prepare the PR yourself.
+
+- `STOP: <line>` → print the line and skip the rest of this step; nothing is pushed.
 - Otherwise record its partial references without asking — `cdd-state partial-refs <ref>...`, with no refs when none is partial — and if that call fails, say in one line that `cdd-worktree-done` will still close the partial issues after the merge. Print its `CONFIRM:` lines.
+- If its `REFS:` lists any reference, or it says there is no state record, ask **"Go ahead?"**; on no, stop, nothing is pushed. If the human reverses a complete/partial call there, re-run `cdd-state partial-refs` with the amended set and swap that reference's body line under the opener's rules: its returned `token` for one now complete, a `Part of` line for one now partial. Otherwise carry on without asking.
 
-Ask: **"Open a PR now?"** Do not pre-show the title or body, and do not print manual PR instructions. If the human reverses a complete/partial call there, re-run `cdd-state partial-refs` with the amended set and swap that reference's body line under the opener's rules: its returned `token` for one now complete, a `Part of` line for one now partial.
+Then:
 
-- **On yes**:
-  1. If `BASE:` says the base is not on the remote, **stop and ask**: push the base branch first, retarget the PR at the default branch, or abort.
-  2. Push the branch: `git push -u origin "$(git rev-parse --abbrev-ref HEAD)"`. If it fails, say in one line that the PR was not opened, quoting git's error, and stop; never retry another way (no `--force`).
-  3. Run `"$CODE_HOST" pr-create --title "<title>" --body "<body>"`, adding `--base "$BASE_BRANCH"` unless `BASE:` is `default`, and print the returned `.url`; the new PR's number is its `.ref`. An exit 3 → say in one line that this code host's adapter cannot open PRs. Any other failure → say in one line that the PR was not opened, quoting the adapter's error line (a missing authentication shows here), and never retry another way.
-  4. Advance the task **state record**: `cdd-state set pr_open --pr NN` with the new PR's number.
-- **On no**: stop; nothing is pushed. The checklist already stands on its own.
+1. If `BASE:` says the base is not on the remote, **stop and ask**: push the base branch first, retarget the PR at the default branch, or abort.
+2. Push the branch: `git push -u origin "$(git rev-parse --abbrev-ref HEAD)"`. If it fails, say in one line that the PR was not opened, quoting git's error, and stop; never retry another way (no `--force`).
+3. Run `"$CODE_HOST" pr-create --title "<title>" --body "<body>"`, adding `--base "$BASE_BRANCH"` unless `BASE:` is `default`, and print the returned `.url`; the new PR's number is its `.ref`. An exit 3 → say in one line that this code host's adapter cannot open PRs. Any other failure → say in one line that the PR was not opened, quoting the adapter's error line (a missing authentication shows here), and never retry another way.
+4. Advance the task **state record**: `cdd-state set pr_open --pr NN` with the new PR's number.
 
 **Close lines.** The body carries one close line per reference the task was sourced from, except one this PR does only part of. The opener reads the references (`cdd-state get issue_refs`) and phrases each line through the tracker's `issue-close-token`; its definition holds the rules.
