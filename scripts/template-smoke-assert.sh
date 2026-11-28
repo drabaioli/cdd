@@ -101,17 +101,26 @@ done
 [[ $unexpected -eq 0 ]] || fail "$unexpected unexpected <...> token(s) in ${token_dirs[*]} — update scripts/template-smoke-whitelist.txt if intentional"
 pass "${token_dirs[*]} tokens all whitelisted"
 
-# 4a. Shipped agent definitions are read-only. CDD ships only read-only agents today
-# (process doc §2.17), so a future write-capable agent changes this assertion
-# deliberately rather than slipping through. The `tools:` frontmatter line is the
-# enforcement, and an omitted one inherits every tool — so a missing line fails too.
+# 4a. Shipped agent definitions are read-only. Every agent's `tools:` frontmatter line is the
+# enforcement, and an omitted one inherits every tool — so a missing line fails too. The one
+# exception is Bash for cdd-pr-opener, and only while the hook that holds its shell to
+# read-only commands ships and is wired on Bash (ADR 0038); a future write-capable agent
+# changes this assertion deliberately rather than slipping through.
 [[ -f .claude/agents/cdd-researcher.md ]] || fail ".claude/agents/cdd-researcher.md missing from the bootstrapped tree"
+[[ -f .claude/agents/cdd-pr-opener.md ]] || fail ".claude/agents/cdd-pr-opener.md missing from the bootstrapped tree"
+opener_guarded=0
+if [[ -f .claude/hooks/cdd-pr-opener-guard.sh ]] \
+   && jq -e '[.hooks.PreToolUse[]? | select(.matcher == "Bash") | .hooks[]?.command
+              | select(contains("cdd-pr-opener-guard.sh"))] | length == 1' .claude/settings.json >/dev/null; then
+  opener_guarded=1
+fi
 for agent in .claude/agents/*.md; do
   tools_line="$(awk 'NR == 1 && /^---$/ { fm = 1; next }
                      fm && /^---$/ { exit }
                      fm && /^tools:/ { print; exit }' "$agent")"
   [[ -n "$tools_line" ]] || fail "$agent has no tools: frontmatter line, so it would inherit every tool"
   for t in Write Edit MultiEdit NotebookEdit Bash Agent Task; do
+    [[ "$t" == Bash && "$agent" == .claude/agents/cdd-pr-opener.md && $opener_guarded -eq 1 ]] && continue
     if grep -qwF -- "$t" <<<"${tools_line#tools:}"; then
       fail "$agent grants the write-capable tool $t ($tools_line); shipped agents are read-only"
     fi

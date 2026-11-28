@@ -13,6 +13,10 @@
 /cdd-researcher
 # Hook path (.claude/hooks/cdd-test-guard.sh), not a command.
 /cdd-test-guard
+# Subagent definition path (.claude/agents/cdd-pr-opener.md), not a command.
+/cdd-pr-opener
+# Hook path (.claude/hooks/cdd-pr-opener-guard.sh), not a command.
+/cdd-pr-opener-guard
 # Smoke-test temp dir (/tmp/cdd-demo-smoke in demo/README.md), not a command.
 # The check runner provisions its own scratch dir, so /tmp/cdd-smoke is gone.
 /cdd-demo-smoke

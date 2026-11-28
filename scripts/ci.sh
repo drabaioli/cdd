@@ -97,6 +97,7 @@ GATES=(
   "practices||every Enforced row of the engineering-practices contract names a gate this runner registers"
   "practices-contract|jq|the shipped practices checker's own contract: invocation, failure modes, a bootstrapped tree"
   "test-guard|jq|the shipped test-guard hook: an edit to an existing test the plan does not name prompts; new tests, named tests and other files pass"
+  "pr-opener-guard|jq|the shipped PR-opener guard hook: the cdd-pr-opener subagent runs only read-only git, adapter read verbs and cdd-state get; anything else or chained is denied"
   "install-smoke|jq|worktree/state helper install, against a throwaway HOME"
   "toolchain-sync|jq|keeping the install current: the checkout's sync hook, self-reloading shells, update (stub upstream)"
   "worktree-resume|jq|worktree resume on an existing remote branch"
@@ -197,6 +198,10 @@ gate_practices_contract() {
 
 gate_test_guard() {
   ./scripts/test-guard-assert.sh
+}
+
+gate_pr_opener_guard() {
+  ./scripts/pr-opener-guard-assert.sh
 }
 
 gate_install_smoke() {

@@ -300,7 +300,7 @@ If it fails, the old render has no shim (section 4.4's "file absent in old rende
 Every file the template ships is compared, in one of two sets:
 
 - **Project-owned** — the template files a project fills with its own content: `CLAUDE.md`, `doc/knowledge_base/roadmap.md`, `doc/knowledge_base/engineering-practices.md`, `doc/knowledge_base/project-overview.md`.
-- **CDD-managed** — every other file the template ships. Today that is `.claude/commands/*.md`, `.claude/agents/*.md`, `.claude/hooks/cdd-test-guard.sh`, `.claude/settings.json`, the four `index.md` files under `doc/`, `doc/architecture/adr/0000-template.md`, `doc/features/feature-template.md` and `scripts/practices-check.sh`, and the target's `.cdd/tracker` / `.cdd/code-host` shims, under the binding-shim rule below. A file the template adds later joins this set by default.
+- **CDD-managed** — every other file the template ships. Today that is `.claude/commands/*.md`, `.claude/agents/*.md`, `.claude/hooks/*.sh`, `.claude/settings.json`, the four `index.md` files under `doc/`, `doc/architecture/adr/0000-template.md`, `doc/features/feature-template.md` and `scripts/practices-check.sh`, and the target's `.cdd/tracker` / `.cdd/code-host` shims, under the binding-shim rule below. A file the template adds later joins this set by default.
 
 (The worktree helper is in neither set: it is installed once per machine, not shipped per project.)
 
