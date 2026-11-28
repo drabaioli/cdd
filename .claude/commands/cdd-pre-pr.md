@@ -167,7 +167,7 @@ Mark each item as pass ✓ or needs attention ✗ with details.
 
 ## 10. Commit reconciliation edits
 
-Commit step 3's fixes and the documentation reconciliation edits this session made in steps 3–8 (architecture/feature docs, CLAUDE.md, README, the coding standard, and the roadmap). Local commit only — **no push**; pushing happens, if at all, in step 11.
+Commit step 3's fixes, the documentation reconciliation edits this session made in steps 3–8 (architecture/feature docs, CLAUDE.md, README, the coding standard, and the roadmap), and step 9's gate fixes. Local commit only — **no push**; pushing happens, if at all, in step 11.
 
 First check the entry snapshot from step 1:
 
@@ -175,7 +175,7 @@ First check the entry snapshot from step 1:
 - **Otherwise**, commit only the files this session edited. Add them by path — do not `git add -A`:
 
 ```bash
-git add <files reconciled in steps 3–8>
+git add <files edited in steps 3–9>
 git commit -m '<message>'
 ```
 

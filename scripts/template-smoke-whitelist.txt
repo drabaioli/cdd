@@ -17,7 +17,7 @@
 <exact checkbox line(s) from the roadmap being addressed>
 <facts from outside the repo, quoted verbatim, each with its source, its date or version, and its disposition — adopted (step), rejected (reason), to verify, or context only — or "None">
 <file>
-<files reconciled in steps 3–8>
+<files edited in steps 3–9>
 <M>
 <mechanical | logical | structural>
 <message>
