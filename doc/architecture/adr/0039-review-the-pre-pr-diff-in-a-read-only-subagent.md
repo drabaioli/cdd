@@ -25,12 +25,15 @@
 
 1. **A read-only subagent, `cdd-reviewer`, does step 3's review.** File tools plus a shell held
    by the shipped guard hook (`.claude/hooks/cdd-pr-opener-guard.sh`, extended per agent) to
-   `git diff …` and `git show <rev>:<path>`, one per call: the branch's diff and the base
-   version of a file, never `git log` or a commit, so never a commit message. A reviewer with
-   file tools only would see neither what changed nor the base.
+   `git diff …`, `git grep …` and `git show <rev>:<path>`, one per call: the branch's diff, a
+   search, and the base version of a file, never `git log` or a commit, so never a commit
+   message. A reviewer with file tools only would see neither what changed nor the base, and
+   where the host offers no Grep tool it could not search. `git grep`'s `-O` runs a pager, so it
+   is denied.
 2. **Its brief is the standard, not the reasoning**: the base branch, the changed files in the
    review scope, step 2's gate results, and the handoff's `## Requirements` with the plan's
-   `## Open questions resolved`, copied verbatim. It reads `CLAUDE.md`'s "Writing changes" and
+   `## Open questions resolved`, copied verbatim — so the plan schema asks that section for
+   each decision, not its reasoning. It reads `CLAUDE.md`'s "Writing changes" and
    the coding standard itself. Never the plan's other sections, the handoff's prompt or commit
    messages. ADR 0031's scope is unchanged.
 3. **An evidence bar, and no findings is normal.** Only what the branch introduces: "focus ONLY

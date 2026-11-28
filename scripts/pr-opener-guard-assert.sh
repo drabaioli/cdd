@@ -6,8 +6,8 @@
 #   - the opener is allowed git reads, the adapters' read verbs and cdd-state get
 #   - the opener is denied a push, a state-record write, a PR, an issue comment, a file
 #     removal, and any read chained, piped, redirected or substituted into something else
-#   - the reviewer is allowed git diff and git show <rev>:<path> only: no git log, no commit
-#     show, and the opener's denials too
+#   - the reviewer is allowed git diff, git grep and git show <rev>:<path> only: no git log,
+#     no commit show, no git grep pager, and the opener's denials too
 # "allow"/"deny" are the hook's permissionDecision; "none" means no output and exit 0.
 #
 # Usage: scripts/pr-opener-guard-assert.sh
@@ -74,6 +74,7 @@ for cmd in \
   'rm -r x' \
   'git symbolic-ref HEAD refs/heads/x' \
   'git diff --output=f' \
+  'git diff "--output=f"' \
   'git diff; git push' \
   'git log && git push' \
   'git log | sh' \
@@ -88,7 +89,9 @@ for cmd in \
   'git diff main...HEAD' \
   'git diff main...HEAD -- scripts/ci.sh' \
   'git show main:scripts/ci.sh' \
-  "git show origin/main:'doc/a b.md'"; do
+  "git show origin/main:'doc/a b.md'" \
+  'git grep -n guard' \
+  'git grep -nw guard main -- scripts'; do
   check allow cdd-reviewer "$cmd"
 done
 
@@ -103,9 +106,17 @@ for cmd in \
   'rm x' \
   '.cdd/tracker issue-read 1' \
   'git diff --output=f' \
+  "git diff '--output=f'" \
   'git diff | sh' \
   'git diff > f' \
   'git diff $(git push)' \
+  'git grep -O guard' \
+  'git grep -nOsh guard' \
+  'git grep --open-files-in-pager=sh guard' \
+  'git grep --op guard' \
+  'git grep "-O" guard' \
+  "git grep -n'O' guard" \
+  'git grep \-O guard' \
   $'git diff\ngit push'; do
   check deny cdd-reviewer "$cmd"
 done

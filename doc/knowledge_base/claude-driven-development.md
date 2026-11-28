@@ -238,7 +238,7 @@ Schema:
 <what was tried and why it failed, so it is not re-explored — or "None">
 
 ## Open questions resolved
-<the handoff's deferred questions and the answers agreed here, plus any `## Requirements` criterion amended or dropped with the human's agreement — or "None">
+<the handoff's deferred questions and the answers agreed here — each answer the decision, not its reasoning (ADR 0039) — plus any `## Requirements` criterion amended or dropped with the human's agreement — or "None">
 
 ## Doc and roadmap edits
 <architecture/feature/CLAUDE.md edits and roadmap ticks the implementation must apply>
@@ -287,7 +287,7 @@ Two capabilities are live: the **tracker**, with a GitHub reference adapter, a J
 
 ### 2.17 Subagent definitions (`.claude/agents/`)
 
-Claude Code subagent definitions the project ships beside its commands. CDD ships three. **`cdd-researcher`**, which the plan session spawns for its research phase (§3.3): it receives a bounded brief, researches the web, and returns a short cited digest. Nothing else it does reaches the planner's context. **`cdd-pr-opener`**, which `/cdd-pre-pr` spawns to prepare the PR (§3.6) — its checks, the per-issue judgement, the title and body — from a clean context. It holds a shell, kept to read-only commands by a hook CDD ships, so it cannot push, write the state record or open the PR (ADR 0038). **`cdd-reviewer`**, which `/cdd-pre-pr` spawns for its code review (§3.6): briefed with the requirements but not the plan's reasoning, it reads the diff — its shell held by the same hook to the diff and base versions of files, never commit messages — and returns findings only (ADR 0039).
+Claude Code subagent definitions the project ships beside its commands. CDD ships three. **`cdd-researcher`**, which the plan session spawns for its research phase (§3.3): it receives a bounded brief, researches the web, and returns a short cited digest. Nothing else it does reaches the planner's context. **`cdd-pr-opener`**, which `/cdd-pre-pr` spawns to prepare the PR (§3.6) — its checks, the per-issue judgement, the title and body — from a clean context. It holds a shell, kept to read-only commands by a hook CDD ships, so it cannot push, write the state record or open the PR (ADR 0038). **`cdd-reviewer`**, which `/cdd-pre-pr` spawns for its code review (§3.6): briefed with the requirements but not the plan's reasoning, it reads the diff — its shell held by the same hook to the diff, a search and base versions of files, never commit messages — and returns findings only (ADR 0039).
 
 The researcher is **web-only by its tool allowlist**: search and fetch, nothing else — no file reads, no edit, no shell, no subagents of its own. The allowlist is the enforcement, not a permission mode, which a more permissive parent session overrides; so the definition names its tools explicitly, since one that names none inherits every tool its parent has (ADR 0015).
 

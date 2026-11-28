@@ -27,6 +27,9 @@ fi
 
 agent="$(jq -r '.agent_type // empty' <<<"$input")"
 cmd="$(jq -r '.tool_input.command // empty' <<<"$input")"
+# The command as git receives its words: the shell drops quotes and backslashes first, so an
+# option check matches this (over-refusing a pattern that only looks like an option).
+bare="${cmd//[\"\'\\]/}"
 
 decide() {
   jq -n --arg d "$1" --arg r "$2" \
@@ -58,9 +61,15 @@ case "$agent" in
     # A blob only (<rev>:<path>, the rev not an option): a commit would show its message.
     allowed=(
       "^git diff( .*)?$"
+      "^git grep( .*)?$"
       "^git show [^-[:space:]:\"'][^[:space:]:\"']*:$word$"
     )
-    only="git diff and git show <rev>:<path>"
+    only="git diff, git grep and git show <rev>:<path>"
+    # git grep's -O / --open-files-in-pager (any abbreviation) runs a command.
+    pager='^git grep.*[[:space:]](-[[:alnum:]]*O|--op)'
+    if [[ "$bare" =~ $pager ]]; then
+      decide deny "The reviewer's git grep may not open a pager."
+    fi
     ;;
   *) exit 0 ;;
 esac
@@ -70,7 +79,7 @@ if [[ "$cmd" =~ $chain ]]; then
   decide deny "$name runs one command per call: no ; & | redirect, \$( \${ or backtick."
 fi
 # Options that write a file, or read one outside the repo.
-if [[ "$cmd" =~ (^|[[:space:]])--(output|no-index) ]]; then
+if [[ "$bare" =~ (^|[[:space:]])--(output|no-index) ]]; then
   decide deny "$name's git reads may not write a file or read outside the repo."
 fi
 for re in "${allowed[@]}"; do
