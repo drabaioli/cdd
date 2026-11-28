@@ -53,3 +53,11 @@
 <path>
 <token, or none>
 <tracker>
+<command, or none>
+<defect>
+<fix>
+<how>
+<rev>
+<scenario>
+<what replaced it>
+<why>

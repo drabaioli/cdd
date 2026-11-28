@@ -16,13 +16,14 @@ After bootstrap, the new project directory contains:
 │   └── code-host                             # where code review lives (same)
 ├── .claude/
 │   ├── cdd-baseline                          # CDD repo commit the template was rendered from
-│   ├── settings.json                         # auto-allows sessions to read the handoff, write the plan file, run cdd-state, run read-only shell commands and search the web; pre-approves fetches by the researcher only; runs the test guard on edits and the PR-opener guard on shell commands; denies reads of common secret files
+│   ├── settings.json                         # auto-allows sessions to read the handoff, write the plan file, run cdd-state, run read-only shell commands and search the web; pre-approves fetches by the researcher only; runs the test guard on edits and the subagent shell guard on shell commands; denies reads of common secret files
 │   ├── agents/
 │   │   ├── cdd-researcher.md                     # web-only researcher subagent, spawned by /cdd-plan
-│   │   └── cdd-pr-opener.md                      # read-only PR preparer subagent, spawned by /cdd-pre-pr
+│   │   ├── cdd-pr-opener.md                      # read-only PR preparer subagent, spawned by /cdd-pre-pr
+│   │   └── cdd-reviewer.md                       # read-only code reviewer subagent, spawned by /cdd-pre-pr
 │   ├── hooks/
 │   │   ├── cdd-test-guard.sh                     # asks before an edit to an existing test the plan does not name
-│   │   └── cdd-pr-opener-guard.sh                # holds the PR opener's shell to read-only commands
+│   │   └── cdd-pr-opener-guard.sh                # holds the PR opener's and reviewer's shells to read-only commands
 │   └── commands/
 │       ├── cdd-next-step.md                      # handoff session
 │       ├── cdd-plan.md                           # plan session (explore, approve, write the plan file)

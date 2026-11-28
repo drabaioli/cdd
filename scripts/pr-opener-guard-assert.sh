@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# The shipped PR-opener guard hook (.claude/hooks/cdd-pr-opener-guard.sh; the drift gate holds
-# this repo's copy equal to the template's): the cdd-pr-opener subagent's shell runs only
-# read-only commands (why: ADR 0038). It asserts:
+# The shipped subagent shell guard hook (.claude/hooks/cdd-pr-opener-guard.sh; the drift gate
+# holds this repo's copy equal to the template's): the cdd-pr-opener and cdd-reviewer subagents'
+# shells run only read-only commands (why: ADR 0038, ADR 0039). It asserts:
 #   - another agent, and the main session, get no decision for any command, git push included
 #   - the opener is allowed git reads, the adapters' read verbs and cdd-state get
 #   - the opener is denied a push, a state-record write, a PR, an issue comment, a file
 #     removal, and any read chained, piped, redirected or substituted into something else
+#   - the reviewer is allowed git diff and git show <rev>:<path> only: no git log, no commit
+#     show, and the opener's denials too
 # "allow"/"deny" are the hook's permissionDecision; "none" means no output and exit 0.
 #
 # Usage: scripts/pr-opener-guard-assert.sh
@@ -80,6 +82,32 @@ for cmd in \
   'git log `git push`' \
   $'git log\ngit push'; do
   check deny cdd-pr-opener "$cmd"
+done
+
+for cmd in \
+  'git diff main...HEAD' \
+  'git diff main...HEAD -- scripts/ci.sh' \
+  'git show main:scripts/ci.sh' \
+  "git show origin/main:'doc/a b.md'"; do
+  check allow cdd-reviewer "$cmd"
+done
+
+for cmd in \
+  'git log --oneline main..HEAD' \
+  'git show HEAD' \
+  'git show --format=%B:x' \
+  'git show main:a HEAD' \
+  'git rev-list main..HEAD' \
+  'git push' \
+  'cdd-state set x' \
+  'rm x' \
+  '.cdd/tracker issue-read 1' \
+  'git diff --output=f' \
+  'git diff | sh' \
+  'git diff > f' \
+  'git diff $(git push)' \
+  $'git diff\ngit push'; do
+  check deny cdd-reviewer "$cmd"
 done
 
 if [[ $failures -gt 0 ]]; then
