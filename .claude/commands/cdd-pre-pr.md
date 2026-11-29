@@ -193,7 +193,7 @@ Ask: **"Open a PR now? Yes pushes `<branch>` to origin."** Do not pre-show the t
 
 - `STOP: <line>` → print the line and skip the rest of this step; nothing is pushed.
 - Otherwise record its partial references without asking — `cdd-state partial-refs <ref>...`, with no refs when none is partial — and if that call fails, say in one line that `cdd-worktree-done` will still close the partial issues after the merge. Print its `CONFIRM:` lines.
-- If its `REFS:` lists any reference, or it says there is no state record, ask **"Go ahead?"**; on no, stop, nothing is pushed. If the human reverses a complete/partial call there, re-run `cdd-state partial-refs` with the amended set and swap that reference's body line under the opener's rules: its returned `token` for one now complete, a `Part of` line for one now partial. Otherwise carry on without asking.
+- Ask **"Go ahead?"** only when a recorded issue would stay open after the merge — a `REFS:` entry partial or with `token: none`, or a `CONFIRM:` line saying there is no state record or no usable tracker (ADR 0040); on no, stop, nothing is pushed. If the human reverses a complete/partial call there, re-run `cdd-state partial-refs` with the amended set and swap that reference's body line under the opener's rules: its returned `token` for one now complete, a `Part of` line for one now partial. Otherwise carry on without asking: the first yes covers it.
 
 Then:
 
