@@ -17,7 +17,7 @@
 <exact checkbox line(s) from the roadmap being addressed>
 <facts from outside the repo, quoted verbatim, each with its source, its date or version, and its disposition — adopted (step), rejected (reason), to verify, or context only — or "None">
 <file>
-<files reconciled in steps 3–8>
+<files edited in steps 3–9>
 <M>
 <mechanical | logical | structural>
 <message>
@@ -40,7 +40,7 @@
 <short title>
 <slug>
 <the check runner CLAUDE.md declares>
-<the handoff's deferred questions and the answers agreed here, plus any `## Requirements` criterion amended or dropped with the human's agreement — or "None">
+<the handoff's deferred questions and the answers agreed here — each answer the decision, not its reasoning (ADR 0039) — plus any `## Requirements` criterion amended or dropped with the human's agreement — or "None">
 <the bounded digest the session printed at the checkpoint>
 <self-contained prompt for the plan session>
 <title>
@@ -53,3 +53,11 @@
 <path>
 <token, or none>
 <tracker>
+<command, or none>
+<defect>
+<fix>
+<how>
+<rev>
+<scenario>
+<what replaced it>
+<why>

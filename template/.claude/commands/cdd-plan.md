@@ -126,7 +126,7 @@ Structure (the section names are a contract `/cdd-implement` reads — do not re
 <what was tried and why it failed, so it is not re-explored — or "None">
 
 ## Open questions resolved
-<the handoff's deferred questions and the answers agreed here, plus any `## Requirements` criterion amended or dropped with the human's agreement — or "None">
+<the handoff's deferred questions and the answers agreed here — each answer the decision, not its reasoning (ADR 0039) — plus any `## Requirements` criterion amended or dropped with the human's agreement — or "None">
 
 ## Doc and roadmap edits
 <architecture/feature/CLAUDE.md edits and roadmap ticks the implementation must apply>

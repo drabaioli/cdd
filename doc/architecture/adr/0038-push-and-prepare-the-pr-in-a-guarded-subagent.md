@@ -1,6 +1,6 @@
 # 0038: Push and prepare the PR in a guarded subagent
 
-**Status:** Accepted
+**Status:** Accepted; partially superseded by [0040](0040-ask-again-at-pr-open-only-when-an-issue-stays-open.md) (the second ask only when a recorded issue would stay open)
 
 ## Context
 

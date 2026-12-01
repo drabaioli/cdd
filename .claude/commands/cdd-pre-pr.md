@@ -54,17 +54,7 @@ If `CLAUDE.md` declares no runner — a placeholder still in angle brackets decl
 
 ## 3. Code review
 
-Read the changed source files from the step 1 diff that fall inside the code review scope `CLAUDE.md` declares — all of them when it declares none (a placeholder still in angle brackets declares nothing, as in step 2).
-
-Review for:
-
-- Correctness and logic bugs.
-- Compliance with the project coding standard linked from CLAUDE.md.
-- The rules in "Writing changes" in CLAUDE.md.
-
-Fix a clear defect yourself — one with a single obvious fix inside the branch's scope — and rerun the gates it touches; it rides in step 10's commit. Flag only what needs a judgement call: a design change, wider scope, or more than one reasonable fix. If the change establishes a convention that should become the project norm, update the coding standard accordingly.
-
-**Then check the diff against the handoff's acceptance criteria** — its `## Requirements` section.
+Find the task's handoff and plan:
 
 ```bash
 repo="$(basename "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")")"
@@ -73,11 +63,15 @@ echo "handoff: ~/.cdd/handoffs/$repo/$branch.md"
 echo "plan:    ~/.cdd/handoffs/$repo/$branch.plan.md"
 ```
 
-Read it and check the diff criterion by criterion. Report any criterion the diff does not satisfy, and any it satisfies differently than stated — name the deviation even if it looks right.
+Read only the handoff's `## Requirements` and the plan's `## Open questions resolved`. If the handoff is absent, or carries no `## Requirements` (an older task), or there is no plan file, say so in one line and brief "none given" for what is missing; this is a check, not a gate.
 
-**Read the plan file's `## Open questions resolved` before judging a miss.** A criterion the plan records as amended or dropped is not a miss — report it as an approved amendment, with what replaced it. A criterion the diff does not satisfy, with no such record, still is.
+Spawn the `cdd-reviewer` subagent with its brief: `$BASE_BRANCH`; the changed files from step 1 that fall inside the code review scope `CLAUDE.md` declares — all of them when it declares none (a placeholder still in angle brackets declares nothing, as in step 2); step 2's result for each gate, with any failure's tail; and those two sections verbatim. Nothing else from the plan or the handoff. Its definition holds the rules and the return format. If the spawn fails because no `cdd-reviewer` agent exists (a project not yet upgraded), print `The code reviewer (.claude/agents/cdd-reviewer.md) is not installed; run /cdd-retrofit in this project to install it. Reviewing in this session.` and review the same scope yourself: correctness, the coding standard, the "Writing changes" rules in `CLAUDE.md`, and each requirement read with its recorded amendments.
 
-This is a check, not a gate: if the handoff is absent, or carries no `## Requirements` (an older task), or there is no plan file, say so in one line and move on.
+**Check each finding before acting on it**: read its lines and run any reproduction it proposes. Drop one that does not hold.
+
+Fix a clear defect yourself — one with a single obvious fix inside the branch's scope — and rerun the gates it touches; it rides in step 10's commit. Flag only what needs a judgement call: a design change, wider scope, or more than one reasonable fix. If the change establishes a convention that should become the project norm, update the coding standard accordingly.
+
+Report the requirements criterion by criterion: name any the diff does not satisfy, and any it satisfies differently than stated — even if it looks right. A criterion the plan records as amended or dropped is not a miss: report it as an approved amendment, with what replaced it.
 
 ## 4. Documentation reconciliation
 
@@ -148,6 +142,8 @@ Report the count. If it is non-zero, say by how many commits `origin/$BASE_BRANC
 
 ## 9. Summary
 
+If this session edited any file since step 2 — the files step 10 will commit — rerun the check runner first, with step 2's capture; the checklist's check-runner line reports this run. A gate that passed in step 2 and fails now was broken by those edits: fix it when it has one clear fix and rerun, at most three rounds; otherwise mark it ✗ with the tail. With no edits since step 2, there is no rerun.
+
 Present a checklist summary:
 
 ```
@@ -171,7 +167,7 @@ Mark each item as pass ✓ or needs attention ✗ with details.
 
 ## 10. Commit reconciliation edits
 
-Commit step 3's fixes and the documentation reconciliation edits this session made in steps 3–8 (architecture/feature docs, CLAUDE.md, README, the coding standard, and the roadmap). Local commit only — **no push**; pushing happens, if at all, in step 11.
+Commit step 3's fixes, the documentation reconciliation edits this session made in steps 3–8 (architecture/feature docs, CLAUDE.md, README, the coding standard, and the roadmap), and step 9's gate fixes. Local commit only — **no push**; pushing happens, if at all, in step 11.
 
 First check the entry snapshot from step 1:
 
@@ -179,7 +175,7 @@ First check the entry snapshot from step 1:
 - **Otherwise**, commit only the files this session edited. Add them by path — do not `git add -A`:
 
 ```bash
-git add <files reconciled in steps 3–8>
+git add <files edited in steps 3–9>
 git commit -m '<message>'
 ```
 
@@ -197,7 +193,7 @@ Ask: **"Open a PR now? Yes pushes `<branch>` to origin."** Do not pre-show the t
 
 - `STOP: <line>` → print the line and skip the rest of this step; nothing is pushed.
 - Otherwise record its partial references without asking — `cdd-state partial-refs <ref>...`, with no refs when none is partial — and if that call fails, say in one line that `cdd-worktree-done` will still close the partial issues after the merge. Print its `CONFIRM:` lines.
-- If its `REFS:` lists any reference, or it says there is no state record, ask **"Go ahead?"**; on no, stop, nothing is pushed. If the human reverses a complete/partial call there, re-run `cdd-state partial-refs` with the amended set and swap that reference's body line under the opener's rules: its returned `token` for one now complete, a `Part of` line for one now partial. Otherwise carry on without asking.
+- Ask **"Go ahead?"** only when a recorded issue would stay open after the merge — a `REFS:` entry partial or with `token: none`, or a `CONFIRM:` line saying there is no state record or no usable tracker (ADR 0040); on no, stop, nothing is pushed. If the human reverses a complete/partial call there, re-run `cdd-state partial-refs` with the amended set and swap that reference's body line under the opener's rules: its returned `token` for one now complete, a `Part of` line for one now partial. Otherwise carry on without asking: the first yes covers it.
 
 Then:
 
