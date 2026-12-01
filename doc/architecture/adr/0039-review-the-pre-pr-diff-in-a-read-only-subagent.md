@@ -33,8 +33,8 @@
 2. **Its brief is the standard, not the reasoning**: the base branch, the changed files in the
    review scope, step 2's gate results, and the handoff's `## Requirements` with the plan's
    `## Open questions resolved`, copied verbatim — so the plan schema asks that section for
-   each decision, not its reasoning. It reads `CLAUDE.md`'s "Writing changes" and
-   the coding standard itself. Never the plan's other sections, the handoff's prompt or commit
+   each decision, not its reasoning. It applies `CLAUDE.md`'s "Writing changes", already in
+   a subagent's context, and reads the coding standard itself. Never the plan's other sections, the handoff's prompt or commit
    messages. ADR 0031's scope is unchanged.
 3. **An evidence bar, and no findings is normal.** Only what the branch introduces: "focus ONLY
    on … newly added by this PR. Do not comment on existing … concerns"
@@ -42,8 +42,8 @@
    Each finding cites a `file:line` "in the source, not an inference from naming"
    ([Code Review customization](https://code.claude.com/docs/en/code-review-customize.md)) and
    carries a concrete failure scenario — for a rule finding, the rule and the offending line —
-   and may propose a reproduction. "Better to miss some theoretical issues than flood the report
-   with false positives" (security-review prompt).
+   and may propose a reproduction. A doubtful finding that meets the bar is still reported:
+   decision 4's check, not the reviewer, drops the ones that do not hold.
 4. **The session checks each finding against the code before acting on it**, running any
    proposed reproduction, and drops one that does not hold — Code Review's "verification step
    checks the candidate findings against the code and filters out false positives"
