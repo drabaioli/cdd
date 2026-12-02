@@ -53,7 +53,7 @@ When a gate fails, fix what it reports and re-run that gate; once it passes, run
 
 ## 6. Commit
 
-Commit your own changes locally — **no push** — following the commit conventions in `CLAUDE.md`. Commit only the files you changed, adding them by path; never `git add -A`. If the tree holds changes you did not make, surface them rather than committing them.
+Commit your own changes locally — **no push** — following the commit conventions in `CLAUDE.md` (a placeholder still in angle brackets declares none; with none declared, follow the repo's recent history). Commit only the files you changed, adding them by path; never `git add -A`. If the tree holds changes you did not make, surface them rather than committing them.
 
 Then advance the task **state record** (advisory; it skips silently if the record is absent):
 

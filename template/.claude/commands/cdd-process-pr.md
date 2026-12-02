@@ -97,7 +97,7 @@ Say in the reply (step 7) where the gap was routed. The default is still silence
 
 ## 6. Commit and push
 
-Commit the code changes in logical groups, with messages referencing what each addressed, following the repo's commit conventions from CLAUDE.md. Commit only the files you changed, adding them by path; never `git add -A`. If the tree holds changes you did not make, surface them rather than committing them.
+Commit the code changes in logical groups, with messages referencing what each addressed, following the repo's commit conventions from CLAUDE.md (a placeholder still in angle brackets declares none; with none declared, follow the repo's recent history). Commit only the files you changed, adding them by path; never `git add -A`. If the tree holds changes you did not make, surface them rather than committing them.
 
 ```bash
 git add <file>...   # only the files this session changed

@@ -179,7 +179,7 @@ git add <files edited in steps 3–9>
 git commit -m '<message>'
 ```
 
-Follow the repo's commit conventions from CLAUDE.md. Print a one-line summary of the commit (subject + files included). If nothing was reconciled, say so and skip the commit.
+Follow the repo's commit conventions from CLAUDE.md (a placeholder still in angle brackets declares none; with none declared, follow the repo's recent history). Print a one-line summary of the commit (subject + files included). If nothing was reconciled, say so and skip the commit.
 
 Then advance the task **state record** (advisory): run `cdd-state set checks_passed`. It skips silently if the record is absent.
 

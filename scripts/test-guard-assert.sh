@@ -110,7 +110,7 @@ missing_tool() {
   for t in cat dirname basename grep awk tr git jq; do
     [[ "$t" == "$tool" ]] || ln -s "$(command -v "$t")" "$bin/$t"
   done
-  out="$(echo '{"tool_input": {"file_path": "x"}}' | PATH="$bin" "$BASH" "$HOOK")" || rc=$?
+  out="$(PATH="$bin" "$BASH" "$HOOK" <<<'{"tool_input": {"file_path": "x"}}')" || rc=$?
   if [[ $rc -eq 0 \
      && "$(jq -r '.hookSpecificOutput.permissionDecision' <<<"$out")" == ask \
      && "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$out")" == *"$tool is not installed"* ]]; then
