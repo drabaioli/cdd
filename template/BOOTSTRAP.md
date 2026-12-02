@@ -35,9 +35,12 @@ After bootstrap, the new project directory contains:
 ├── doc/
 │   ├── index.md                              # documentation map (pointer to the directories below)
 │   ├── architecture/index.md                 # what the system is, structurally (pointer index)
+│   ├── architecture/adr/0000-template.md     # decision-record (ADR) skeleton to copy
 │   ├── features/index.md                     # what the system does (pointer index)
+│   ├── features/feature-template.md          # feature-doc skeleton to copy
 │   └── knowledge_base/
 │       ├── project-overview.md               # project charter skeleton (what it is, goals, non-goals)
+│       ├── engineering-practices.md          # engineering-practices contract (enforced / upheld / expected)
 │       ├── roadmap.md                        # central workflow artifact, Phase 1 pre-filled
 │       └── index.md                          # explains the knowledge base
 └── scripts/
@@ -132,9 +135,9 @@ The script will:
 
 3. **Fill in `CLAUDE.md`**: the one-paragraph description, the critical constraints, the build/test commands. Anything still wrapped in `<...>` is a stub waiting for you. Likewise fill in the project charter at `doc/knowledge_base/project-overview.md` — what the project is, its goals, what it does and explicitly does not do, its constraints and architecture intentions. (The Phase 1 bootstrap tasks also cover this; doing the thin version now is fine.)
 
-4. **Look at the roadmap** in `doc/knowledge_base/roadmap.md`. The template ships Phase 1 pre-filled with the CDD bootstrap tasks (codebase survey, initial architecture and feature docs, CLAUDE.md stubs, roadmap fill) plus a suggested-infrastructure task list (CI, linting, tests, …) to slot into the real phases; the phases after Phase 1 are placeholders for the project's actual plan. You can write that plan by hand now, or let the Phase 1 "fill in this roadmap" task drive it through the workflow.
+4. **Look at the roadmap** in `doc/knowledge_base/roadmap.md`. The template ships Phase 1 pre-filled with the CDD bootstrap tasks (codebase survey, initial architecture and feature docs, CLAUDE.md stubs, the engineering-practices contract and its checker gate, roadmap fill) plus a suggested-infrastructure task list (CI, linting, tests, …) to slot into the real phases; the phases after Phase 1 are placeholders for the project's actual plan. You can write that plan by hand now, or let the Phase 1 "fill in this roadmap" task drive it through the workflow.
 
-5. **Start the first task**: run `claude` from the project root and invoke `/cdd-next-step`. The per-repo handoff directory `~/.cdd/handoffs/<PROJECT_DIR>/` is created on demand. `cdd-worktree <branch>` then opens the task's worktree on `/cdd-plan`, which writes the plan file and stops; you open a fresh `claude` in that worktree and run `/cdd-implement` to build from it.
+5. **Start the first task**: run `claude` from the project root and invoke `/cdd-next-step`. The per-repo handoff directory `~/.cdd/handoffs/<repo>/`, where `<repo>` is the main checkout's folder name, is created on demand. `cdd-worktree <branch>` then opens the task's worktree on `/cdd-plan`, which writes the plan file and stops; you open a fresh `claude` in that worktree and run `/cdd-implement` to build from it.
 
 ## Per-project customisation
 

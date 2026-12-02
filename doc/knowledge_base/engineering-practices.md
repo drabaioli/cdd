@@ -4,7 +4,7 @@ The engineering floor this repo — the CDD meta-project — commits to. CDD dis
 
 - **Enforced** — gate(s) of `./scripts/ci.sh` hold it on every change. If an enforced practice is failing, `/cdd-pre-pr` or CI reports it and the change is not ready to merge.
 - **Upheld** — held on every change by a named mechanism other than a runner gate, such as `/cdd-pre-pr`'s reconciliation.
-- **Expected** — committed to but not yet mechanized here; tracked as a roadmap task until it becomes enforced.
+- **Expected** — committed to but not yet mechanized here; tracked as a roadmap task until it becomes enforced or upheld.
 
 An Enforced section carries a ``- Gates: `<gate>`, …`` line naming its gates as `./scripts/ci.sh list` registers them; only an Enforced section carries one. A section whose practices differ splits its marker into parts, its `Gates:` line backing the Enforced part(s). The `practices` gate checks this file. The template's duplicate-block row is dropped here: the deliberate copies (the template's mirrors of this repo's commands and scripts, held identical by the `drift` and `practices-contract` gates) would drown any real finding.
 

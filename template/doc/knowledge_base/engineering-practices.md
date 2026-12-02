@@ -3,8 +3,8 @@
 The engineering floor this project commits to. CDD distinguishes three kinds of practice:
 
 - **Enforced** — gate(s) of the project's check runner hold it on every change. If an enforced practice is failing, `/cdd-pre-pr` reports it and the change is not ready to merge. A practice no runner gate holds is not Enforced.
-- **Upheld** — held on every change by a named mechanism other than a runner gate: a CDD command's step (`/cdd-pre-pr`'s reconciliation), a Claude Code hook or deny rule, the code host's branch protection. Weaker than Enforced: CI does not run it, and a change made outside a session, or on a machine without the hook, is not held. It names what holds it; it is not a parking place.
-- **Expected** — the project is committed to growing this practice, but it is not yet mechanized here. Each expected practice is tracked as a roadmap task until it becomes enforced. "Expected" is a promise with a due date, not an opt-out.
+- **Upheld** — held on every change by a named mechanism other than a runner gate: the code host's CI or branch protection, a CDD command's step (`/cdd-pre-pr`'s reconciliation), a Claude Code hook or deny rule. Weaker than Enforced: the check runner does not run it, so it is not checked the same way before the PR and in CI — CI alone catches a change only after the push, and a command's step or a hook misses a change made outside a session or on a machine without the hook. It names what holds it; it is not a parking place.
+- **Expected** — the project is committed to growing this practice, but it is not yet mechanized here. Each expected practice is tracked as a roadmap task until it becomes enforced or upheld. "Expected" is a promise with a due date, not an opt-out.
 
 An Enforced section carries a line ``- Gates: `<gate>`[, `<gate>`]`` naming its gates by the name the check runner registers them under; only an Enforced section carries one. An Upheld section names its mechanism in its text. A section whose practices differ splits its marker into parts, e.g. `## Lint & format — Enforced (lint); Expected (format)`, its `Gates:` line backing the Enforced part(s); there is no "partially enforced" marker. The check runner's `practices` gate (`scripts/practices-check.sh`) checks this file: every name on a `Gates:` line is one the runner's `list` mode prints, an Enforced section has one, and no status marker stays a `<…>` placeholder.
 
@@ -14,7 +14,7 @@ When an expected practice gains its mechanism (a test command, a CI job, a linte
 
 Architecture, feature, and roadmap docs are reconciled against the diff by `/cdd-pre-pr` (documentation reconciliation). A change isn't done until the docs match it.
 
-## Tested behaviour — <Enforced once the check runner registers a test gate; Expected until then>
+## Tested behaviour — <Enforced (tests) once the check runner registers a test gate, Expected until then>; Upheld (new behaviour ships with a test)
 
 New behaviour ships with a test, or an explicit, recorded reason it does not — upheld by `/cdd-pre-pr` (test-coverage reconciliation) on every change.
 
