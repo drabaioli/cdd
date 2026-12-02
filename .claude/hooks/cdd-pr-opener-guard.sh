@@ -3,8 +3,8 @@
 # It holds the shell of two read-only subagents to the commands each needs: cdd-pr-opener, so
 # text it reads (issue bodies, commits) cannot make it push, write the state record or open the
 # PR; and cdd-reviewer, to the branch's diff and base-version files, never commit messages.
-# Why: doc/architecture/adr/0038-push-and-prepare-the-pr-in-a-guarded-subagent.md and
-# doc/architecture/adr/0039-review-the-pre-pr-diff-in-a-read-only-subagent.md.
+# Why: https://github.com/drabaioli/cdd/blob/main/doc/architecture/adr/0038-push-and-prepare-the-pr-in-a-guarded-subagent.md
+# and https://github.com/drabaioli/cdd/blob/main/doc/architecture/adr/0039-review-the-pre-pr-diff-in-a-read-only-subagent.md.
 #
 # This file belongs to CDD and changes with it (/cdd-retrofit carries those changes over);
 # do not edit it locally.

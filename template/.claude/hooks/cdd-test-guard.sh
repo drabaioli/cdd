@@ -2,8 +2,9 @@
 # CDD's test guard: a Claude Code PreToolUse hook on the edit tools (wired in
 # .claude/settings.json). It asks the human before an edit to an existing test file that the
 # approved plan does not name, so a test cannot be quietly rewritten to make the code pass.
-# Why: doc/architecture/adr/0033-guard-existing-tests-with-a-hook.md; the rule: CDD process
-# doc, section 2.12.
+# Why: https://github.com/drabaioli/cdd/blob/main/doc/architecture/adr/0033-guard-existing-tests-with-a-hook.md
+# and https://github.com/drabaioli/cdd/blob/main/doc/architecture/adr/0041-ask-when-the-test-guard-cannot-check.md;
+# the rule: CDD process doc, section 2.12.
 #
 # This file belongs to CDD and changes with it (/cdd-retrofit carries those changes over);
 # do not edit it locally.
@@ -18,9 +19,16 @@
 # It prints a permission decision of "ask" or nothing; never "allow", never "deny". Nothing to
 # guard is a silent exit 0: not in a git repo, a file outside it or in a directory not yet
 # created, no contract, no declared patterns, no match, not tracked at HEAD, named in the plan.
-# Needs jq and git (CDD required tools); a missing jq exits non-zero, which Claude Code treats
-# as a non-blocking error, so the edit goes ahead unguarded.
+# Needs jq and git (CDD required tools); a missing one asks before every edit, naming the tool
+# (CDD process doc, section 2.18).
 set -euo pipefail
+
+for tool in jq git; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"The CDD test guard could not check this edit: %s is not installed (a CDD required tool)."}}\n' "$tool"
+    exit 0
+  fi
+done
 
 input="$(cat)"
 path="$(jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' <<<"$input")"

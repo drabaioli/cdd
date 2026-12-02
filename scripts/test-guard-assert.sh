@@ -10,6 +10,7 @@
 #   - a test the plan's `## File map` names passes, alone or as a `file:line` pointer; one
 #     named only under another section still asks
 #   - a contract carrying only the placeholder pattern, and no contract, pass
+#   - with jq, or git, missing from PATH, any edit asks, naming the tool (why: ADR 0041)
 # "Pass" means no output and exit 0; "ask" means exit 0 and permissionDecision "ask".
 #
 # Usage: scripts/test-guard-assert.sh   (provisions and tears down its own temp tree)
@@ -101,6 +102,26 @@ printf '# Practices\n\n- Test paths: `<test path pattern>`\n' > "$CONTRACT"
 check "placeholder-only contract: passes" pass Edit file_path "$PROJ/tests/old_test.py"
 rm -f "$CONTRACT"
 check "no contract: passes" pass Edit file_path "$PROJ/tests/old_test.py"
+
+# missing_tool <tool>: run the hook with a PATH holding every tool it uses but <tool>.
+missing_tool() {
+  local tool="$1" bin="$WORK/bin-no-$1" t out rc=0
+  mkdir -p "$bin"
+  for t in cat dirname basename grep awk tr git jq; do
+    [[ "$t" == "$tool" ]] || ln -s "$(command -v "$t")" "$bin/$t"
+  done
+  out="$(echo '{"tool_input": {"file_path": "x"}}' | PATH="$bin" "$BASH" "$HOOK")" || rc=$?
+  if [[ $rc -eq 0 \
+     && "$(jq -r '.hookSpecificOutput.permissionDecision' <<<"$out")" == ask \
+     && "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$out")" == *"$tool is not installed"* ]]; then
+    echo "PASS: $tool missing: asks, naming it"
+  else
+    echo "FAIL: $tool missing — expected ask naming $tool, got exit $rc: $out" >&2
+    failures=$((failures + 1))
+  fi
+}
+missing_tool jq
+missing_tool git
 
 if [[ $failures -gt 0 ]]; then
   echo "test-guard: $failures failure(s)" >&2

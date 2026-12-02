@@ -198,7 +198,7 @@ When the user signals they're ready, draft:
 
 Do **not** restate project conventions, coding style, build commands, or anything already in CLAUDE.md.
 
-**Issue-driven mode**: open the implementation prompt by noting the source issue inline — `Sourced from GitHub issue #NN ("<title>", <url>).` — then write the scoped prompt as usual. The issue reference lives in the prose, not a separate handoff field.
+**Issue-driven mode**: open the implementation prompt by noting the source issue inline — `Sourced from issue <ref> ("<title>", <url>).` — then write the scoped prompt as usual; on the small-change lane, which has no implementation prompt, the same line opens `## Notes`. The issue reference lives in the prose, not a separate handoff field.
 
 The prompt is a plain task spec: no standing instructions about planning, committing, or advancing the state record.
 

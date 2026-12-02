@@ -91,7 +91,7 @@ For questions, prepare the answer text. For discussion comments, prepare a brief
 **Route the workflow-gaps** by scope, with the same bar as `/cdd-pre-pr` step 7: it would change how a future session behaves, and it is a pattern rather than a one-off.
 
 - **Project-specific** → the user chooses where it lands, and you recommend: folded into this PR as an edit in this run's commit (a `CLAUDE.md` constraint, a coding-standard rule, a doc pointer), or a roadmap item for later. A line or two argues for folding it in, anything larger for the roadmap — say which you'd pick and why, ask once, apply the answer. Never pick silently.
-- **General enough that any CDD project would want it** → offer to file an issue on the CDD repo: `gh issue create --repo drabaioli/cdd`. **Human-gated** — show the title and body, ask once, and never file without explicit approval. If `gh` is unauthenticated or the user declines, fall back to the roadmap item above and say which fallback was taken.
+- **General enough that any CDD project would want it** → offer to file an issue on the CDD repo: `gh issue create --repo drabaioli/cdd`. **Human-gated** — show the title and body, ask once, and never file without explicit approval. If `gh` is missing or unauthenticated, or the user declines, fall back to the roadmap item above and say which fallback was taken.
 
 Say in the reply (step 7) where the gap was routed. The default is still silence: most review comments are about the diff and nothing else.
 

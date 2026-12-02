@@ -1,6 +1,6 @@
 # 0033: Guard existing tests with a hook
 
-**Status:** Accepted
+**Status:** Accepted; amended by [0041](0041-ask-when-the-test-guard-cannot-check.md) (a missing `jq` or `git` asks, naming the tool)
 
 ## Context
 

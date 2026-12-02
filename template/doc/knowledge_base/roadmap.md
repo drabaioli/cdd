@@ -47,7 +47,7 @@ On a greenfield project, write architecture guidelines and intentions rather tha
 
 ## Suggested infrastructure tasks
 
-Slot these into the phases above where they fit — usually spread across the early phases, not bundled into one. Drop the ones that don't apply; delete this section once it has been folded in. Each one the project commits to but hasn't mechanized yet is an *expected* practice in `doc/knowledge_base/engineering-practices.md`; closing it flips that row to *enforced*.
+Slot these into the phases above where they fit — usually spread across the early phases, not bundled into one. Drop the ones that don't apply; delete this section once it has been folded in. Each one the project commits to but hasn't mechanized yet is an *expected* practice in `doc/knowledge_base/engineering-practices.md`; closing it flips that row to *enforced* or *upheld*.
 
 - Set up CI: build + tests on every PR.
 - Add linting and a format check (and a pre-commit hook if wanted).
@@ -82,7 +82,7 @@ Only add an inline annotation when a future session needs information that none 
 
 Detail that does not fit has a home, and it is never this file:
 
-- a **GitHub issue**, referenced by number on the roadmap line — `/cdd-next-step #NN` sources a task straight from it, and issues are already the inbox feeding this roadmap;
+- an **issue** in the project's tracker, referenced on the roadmap line — `/cdd-next-step <ref>` sources a task straight from it, and issues are already the inbox feeding this roadmap;
 - the **handoff file**, for detail the implementation session needs and nobody afterwards does.
 
 When a task hinges on a design decision, the ADR is written when the decision is *taken*; the issue carries the thinking until then. ADRs record decisions, not pending scope.

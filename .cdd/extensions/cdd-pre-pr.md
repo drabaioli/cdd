@@ -1,4 +1,4 @@
-What `/cdd-pre-pr` adds in this repo: how to read a failure of the two gates that need judgement, which parts of `CLAUDE.md` the template's must match, and where a general workflow improvement goes when the project is CDD itself.
+What `/cdd-pre-pr` adds in this repo: how to read a failure of the two gates that need judgement, which parts of `CLAUDE.md` the template's must match, a one-sided change to the process doc or the template, and where a general workflow improvement goes when the project is CDD itself.
 
 ## Build & QA
 
@@ -19,6 +19,12 @@ For both: apply fixes only on user approval, and do not auto-edit either tree fr
 ## Documentation reconciliation
 
 Every part of `CLAUDE.md` that is not specific to CDD — "Talking to the human", "Writing changes", the Workflow bullets other than the CDD-specific ones — is the same in `template/CLAUDE.md`. Where the diff changes such a part in one file, make the same change in the other (ADR 0026).
+
+When the diff changes the process doc but not `template/`, or the reverse, make the matching change or justify it in one line in the summary (`CLAUDE.md`'s two-layer constraint). This prints `doc`, `template`, or both:
+
+```bash
+git diff --name-only "$BASE_BRANCH"...HEAD | grep -E '^(doc/knowledge_base/claude-driven-development\.md|template/)' | cut -d/ -f1 | sort -u
+```
 
 Each `TRANSITIONAL(#<issue>)` marker the branch adds must name an open issue (process doc §2.20); a closed or missing one is a finding:
 
