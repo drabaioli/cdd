@@ -9,9 +9,11 @@
 #   - any other removal failure — a locked worktree, a path git says is not a working
 #     tree — aborts with git's message, nothing deleted, and no sudo
 #   - a worktree with a populated submodule: dirt inside it, or a submodule commit on no
-#     remote-tracking branch (on a ref or only in the reflog), stops done before
-#     anything moves, naming it; locked still aborts and a permission error still offers
-#     sudo; a clean one is removed with its branch, handoff, plan and state
+#     remote branch or tag (on a ref, only in the reflog, or in a deinit'ed clone),
+#     stops done before anything moves, naming it; a file written after the checks
+#     stops the removal; locked still aborts and a permission error still offers sudo; a
+#     clean one, holding a commit only a remote tag has, is removed with its branch,
+#     handoff, plan and state
 #
 # Branch resolution:
 #   - merged by ancestry -> `git branch -d`, handoff removed
@@ -76,7 +78,8 @@ SUDO_LOG="$WORK/sudo.log"
 MERGED="$WORK/merged"
 HEADMODE="$WORK/headmode"
 FOREIGN_SHA="0123456789abcdef0123456789abcdef01234567"
-export SUDO_LOG MERGED HEADMODE FOREIGN_SHA
+LATE="$WORK/late"
+export SUDO_LOG MERGED HEADMODE FOREIGN_SHA LATE
 
 # Stub sudo: logs the call, makes its last argument writable again, then runs it.
 mkdir -p "$WORK/bin"
@@ -109,6 +112,7 @@ case "$1" in
   describe) echo '{"capability":"code-host","contract":1,"backend":"stub","verbs":["pr-for-branch","pr-merged"]}' ;;
   pr-for-branch) echo '[]' ;;
   pr-merged)
+    if [[ -s "$LATE" ]]; then touch "$(cat "$LATE")"; fi  # a write after done's checks
     if grep -qxF -- "$2" "$MERGED" 2>/dev/null; then
       case "$(cat "$HEADMODE")" in
         match)    echo '{"merged":true,"ref":"7","head_sha":"'"$(git rev-parse "refs/heads/$2")"'"}' ;;
@@ -275,7 +279,7 @@ pass "dirt inside a submodule stops done before removal, naming it"
 ( cd "$WORK/wt-s_sub"; git add mod; git commit -q -m bump )
 run "" "$WORK/wt-s_sub" cdd-worktree-done
 [[ $RC -eq 1 ]] || fail "submodule, unpushed: expected exit 1, got $RC$(show)"
-grep -q "no remote-tracking branch" "$WORK/err" || fail "submodule, unpushed: expected the unpushed line$(show)"
+grep -q "no remote branch or tag" "$WORK/err" || fail "submodule, unpushed: expected the unpushed line$(show)"
 grep -qx "mod" "$WORK/err" || fail "submodule, unpushed: the submodule is not named$(show)"
 intact "submodule, unpushed"
 git -C "$SUB" push -q origin HEAD:refs/heads/main
@@ -291,6 +295,28 @@ intact "submodule, orphaned"
 git -C "$SUB" push -q origin "$orphan:refs/heads/orphan"
 pass "a submodule commit only in the reflog stops done before removal"
 
+( cd "$SUB"; git checkout -q --detach; echo 4 > four.txt; git add four.txt; git commit -q -m four
+  git checkout -q HEAD~1 2>/dev/null )
+lost="$(git -C "$SUB" rev-parse 'HEAD@{1}')"
+git -C "$WORK/wt-s_sub" submodule deinit -q -f mod
+run "" "$WORK/wt-s_sub" cdd-worktree-done
+[[ $RC -eq 1 ]] || fail "submodule, deinit'ed: expected exit 1, got $RC$(show)"
+grep -qx "mod" "$WORK/err" || fail "submodule, deinit'ed: the clone is not named$(show)"
+intact "submodule, deinit'ed"
+git -C "$WORK/wt-s_sub" submodule update -q --init
+git -C "$SUB" push -q origin "$lost:refs/heads/lost"
+pass "a commit in a deinit'ed submodule's clone stops done before removal"
+
+echo "$WORK/wt-s_sub/late.txt" > "$LATE"
+run "k" "$WORK/wt-s_sub" cdd-worktree-done
+[[ $RC -eq 1 ]] || fail "submodule, late write: expected exit 1, got $RC$(show)"
+grep -q "late.txt" "$WORK/err" || fail "submodule, late write: the file is not named$(show)"
+grep -q "Nothing was deleted" "$WORK/err" || fail "submodule, late write: should say nothing was deleted$(show)"
+intact "submodule, late write"
+[[ -f "$WORK/wt-s_sub/late.txt" ]] || fail "submodule, late write: the file was deleted$(show)"
+: > "$LATE"; rm "$WORK/wt-s_sub/late.txt"
+pass "a file written after the checks stops the submodule retry, nothing deleted"
+
 git -C "$MACHINE" merge -q --ff-only s_sub
 git -C "$MACHINE" push -q origin main
 git -C "$MACHINE" worktree lock --reason "smoke" "$WORK/wt-s_sub"
@@ -303,6 +329,8 @@ intact "submodule, locked"
 git -C "$MACHINE" worktree unlock "$WORK/wt-s_sub"
 pass "a locked worktree with a submodule aborts, nothing deleted, no sudo"
 
+( cd "$SUB"; git checkout -q --detach; echo 5 > five.txt; git add five.txt; git commit -q -m five
+  git tag v1; git push -q origin v1; git checkout -q HEAD~1 2>/dev/null )
 touch "$DIR/s_sub.plan.md"; printf '{"stage":"pr_open"}\n' > "$DIR/s_sub.state.json"
 run "" "$WORK/wt-s_sub" cdd-worktree-done
 [[ $RC -eq 0 ]] || fail "submodule, clean: exited $RC$(show)"
@@ -313,7 +341,7 @@ run "" "$WORK/wt-s_sub" cdd-worktree-done
 [[ ! -e "$DIR/s_sub.md" && ! -e "$DIR/s_sub.plan.md" && ! -e "$DIR/s_sub.state.json" ]] \
   || fail "submodule, clean: handoff, plan or state was kept$(show)"
 no_sudo || fail "submodule, clean: sudo was called$(show)"
-pass "a clean worktree with a submodule is removed with its branch, handoff, plan and state"
+pass "a clean worktree with a submodule, one commit only on a remote tag, is removed with its branch, handoff, plan and state"
 
 if [[ "$(id -u)" != 0 ]]; then
   worktree s_perm zero

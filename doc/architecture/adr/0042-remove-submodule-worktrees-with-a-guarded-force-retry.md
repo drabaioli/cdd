@@ -15,9 +15,11 @@
 
 - The pre-removal cleanliness check uses git's own flags (`--porcelain --ignore-submodules=none`),
   so it equals the check `--force` skips.
-- Before anything moves, a guard stops on any submodule (nested too) holding a commit, on a ref or
-  only in a reflog, that no remote-tracking branch has. Offline: against the last fetch.
-- The plain removal runs first; only on git's submodule refusal is it retried once with `--force`.
+- Before anything moves, a guard stops on any submodule clone (nested too, and one a deinit left
+  behind) holding a commit, on a ref or only in a reflog, that no remote branch or tag has.
+  Offline: against the last fetch.
+- The plain removal runs first; only on git's submodule refusal is it retried once with `--force`,
+  after both checks run again, since the pull and the branch prompt lie between them and it.
 
 ## Alternatives rejected
 
@@ -32,5 +34,6 @@
 
 - False positives: an amended or rebased-away submodule commit, or one fetched by SHA only, stops
   the command; push it, or remove the worktree by hand.
-- The leftover clone of a submodule the human deinit'ed is not checked.
-- A change made between the check and the removal (during the pull or the branch prompt) is lost.
+- A submodule commit held only by a local tag is not guarded: remote tags fetched into the clone
+  are indistinguishable from it, and counting them would refuse every tag-pinned submodule.
+- A change made in the instant between the recheck and the `--force` removal is lost.
