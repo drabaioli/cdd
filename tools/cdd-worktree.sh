@@ -617,16 +617,32 @@ cdd-worktree-done() {
     return 1
   fi
 
-  # Untracked files count too: `git worktree remove` would refuse them later anyway, and
-  # refusing here names them before anything has moved. Porcelain paths are relative to
-  # the worktree root, whatever the cwd.
+  # Untracked files count too, and so does submodule dirt whatever a submodule's
+  # `ignore=` says: these are git's own cleanliness flags, and the submodule retry in
+  # step 3 skips git's check, so this one must equal it. Refusing here also names the
+  # files before anything has moved. Porcelain paths are relative to the worktree root,
+  # whatever the cwd.
   local dirty n
-  dirty="$(git status --porcelain)" || return 1
+  dirty="$(git status --porcelain --ignore-submodules=none)" || return 1
   if [[ -n "$dirty" ]]; then
     echo "Worktree has uncommitted changes or untracked files, aborting:" >&2
     head -n 10 <<<"$dirty" >&2
     n="$(wc -l <<<"$dirty")"
     (( n > 10 )) && echo "… and $(( n - 10 )) more" >&2
+    return 1
+  fi
+
+  # A worktree's submodule clones live in its own git dir and die with it (step 3):
+  # stop on any commit, on a ref or only in a reflog, that no remote-tracking branch
+  # has. Offline: compares against the last fetch. Nested submodules included.
+  local unpushed
+  # shellcheck disable=SC2016  # expanded by foreach's shell, per submodule
+  unpushed="$(git submodule foreach --quiet --recursive \
+    'if [ -n "$(git rev-list -n 1 --all --reflog --not --remotes)" ]; then echo "$displaypath"; fi')" || return 1
+  if [[ -n "$unpushed" ]]; then
+    echo "Submodule commits found on no remote-tracking branch; removing the worktree would lose them, aborting:" >&2
+    echo "$unpushed" >&2
+    echo "Push them, or remove the worktree by hand (git worktree remove --force)." >&2
     return 1
   fi
 
@@ -761,8 +777,16 @@ cdd-worktree-done() {
   # artefacts, which git deletes as ignored files); any other failure — a locked
   # worktree, a path that is not one — aborts with nothing deleted. LC_ALL=C because
   # git's and strerror's messages are localized, and the match below reads them.
-  local rm_err
-  if ! rm_err="$(LC_ALL=C git worktree remove "$feature_path" 2>&1)"; then
+  # git refuses any worktree with a populated submodule, clean or not; the one retry's
+  # --force skips only that and git's cleanliness check (both done before anything
+  # moved), and still refuses a locked worktree, which git checks first (ADR 0042).
+  local rm_err rm_rc=0
+  rm_err="$(LC_ALL=C git worktree remove "$feature_path" 2>&1)" || rm_rc=$?
+  if (( rm_rc )) && [[ "$rm_err" == *"containing submodules"* ]]; then
+    rm_rc=0
+    rm_err="$(LC_ALL=C git worktree remove --force "$feature_path" 2>&1)" || rm_rc=$?
+  fi
+  if (( rm_rc )); then
     case "$rm_err" in
       *"Permission denied"*|*"Operation not permitted"*) ;;
       *)

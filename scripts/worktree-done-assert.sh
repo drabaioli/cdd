@@ -8,6 +8,10 @@
 #     failure that offers `sudo rm -rf`; "y" removes and prunes, "n" leaves it
 #   - any other removal failure — a locked worktree, a path git says is not a working
 #     tree — aborts with git's message, nothing deleted, and no sudo
+#   - a worktree with a populated submodule: dirt inside it, or a submodule commit on no
+#     remote-tracking branch (on a ref or only in the reflog), stops done before
+#     anything moves, naming it; locked still aborts and a permission error still offers
+#     sudo; a clean one is removed with its branch, handoff, plan and state
 #
 # Branch resolution:
 #   - merged by ancestry -> `git branch -d`, handoff removed
@@ -63,6 +67,8 @@ cat > "$GIT_CONFIG_GLOBAL" <<'EOF'
 	defaultBranch = main
 [commit]
 	gpgsign = false
+[protocol "file"]
+	allow = always
 EOF
 
 HOME_A="$WORK/home"
@@ -241,6 +247,87 @@ grep -q "is not a working tree" "$WORK/err" || fail "not a working tree: git's m
 no_sudo || fail "not a working tree: sudo was called$(show)"
 { [[ -d "$WORK/wt-e_notwt" ]] && listed "$WORK/wt-e_notwt"; } || fail "not a working tree: the worktree was touched$(show)"
 pass "a 'not a working tree' failure aborts, nothing deleted, no sudo"
+
+# 5b. A worktree with a populated submodule (its clone lives in the worktree's git dir).
+git init --bare -q "$WORK/subo.git"
+git clone -q "$WORK/subo.git" "$WORK/subseed" 2>/dev/null
+( cd "$WORK/subseed"; echo s > s.txt; git add s.txt; git commit -q -m s; git push -q -u origin main )
+worktree s_sub zero
+( cd "$WORK/wt-s_sub"; git submodule add -q "$WORK/subo.git" mod; git commit -q -m sub )
+SUB="$WORK/wt-s_sub/mod"
+# intact <label>: done stopped with everything in place and no sudo.
+intact() {
+  { [[ -d "$WORK/wt-s_sub" ]] && listed "$WORK/wt-s_sub"; } || fail "$1: the worktree was touched$(show)"
+  has_branch s_sub || fail "$1: the branch was deleted$(show)"
+  [[ -f "$DIR/s_sub.md" ]] || fail "$1: the handoff was removed$(show)"
+  no_sudo || fail "$1: sudo was called$(show)"
+}
+
+touch "$SUB/u"
+run "" "$WORK/wt-s_sub" cdd-worktree-done
+[[ $RC -eq 1 ]] || fail "submodule, dirty: expected exit 1, got $RC$(show)"
+grep -q "mod" "$WORK/err" || fail "submodule, dirty: the submodule is not named$(show)"
+intact "submodule, dirty"
+rm "$SUB/u"
+pass "dirt inside a submodule stops done before removal, naming it"
+
+( cd "$SUB"; echo 2 > two.txt; git add two.txt; git commit -q -m two )
+( cd "$WORK/wt-s_sub"; git add mod; git commit -q -m bump )
+run "" "$WORK/wt-s_sub" cdd-worktree-done
+[[ $RC -eq 1 ]] || fail "submodule, unpushed: expected exit 1, got $RC$(show)"
+grep -q "no remote-tracking branch" "$WORK/err" || fail "submodule, unpushed: expected the unpushed line$(show)"
+grep -qx "mod" "$WORK/err" || fail "submodule, unpushed: the submodule is not named$(show)"
+intact "submodule, unpushed"
+git -C "$SUB" push -q origin HEAD:refs/heads/main
+pass "an unpushed submodule commit stops done before removal, naming the submodule"
+
+( cd "$SUB"; git checkout -q --detach; echo 3 > three.txt; git add three.txt; git commit -q -m three
+  git checkout -q HEAD~1 2>/dev/null )
+orphan="$(git -C "$SUB" rev-parse 'HEAD@{1}')"
+run "" "$WORK/wt-s_sub" cdd-worktree-done
+[[ $RC -eq 1 ]] || fail "submodule, orphaned: expected exit 1, got $RC$(show)"
+grep -qx "mod" "$WORK/err" || fail "submodule, orphaned: the submodule is not named$(show)"
+intact "submodule, orphaned"
+git -C "$SUB" push -q origin "$orphan:refs/heads/orphan"
+pass "a submodule commit only in the reflog stops done before removal"
+
+git -C "$MACHINE" merge -q --ff-only s_sub
+git -C "$MACHINE" push -q origin main
+git -C "$MACHINE" worktree lock --reason "smoke" "$WORK/wt-s_sub"
+run "y" "$WORK/wt-s_sub" cdd-worktree-done
+[[ $RC -eq 1 ]] || fail "submodule, locked: expected exit 1, got $RC$(show)"
+grep -q "locked" "$WORK/err" || fail "submodule, locked: git's message should be shown$(show)"
+grep -q "Nothing was deleted" "$WORK/err" || fail "submodule, locked: should say nothing was deleted$(show)"
+intact "submodule, locked"
+[[ -f "$SUB/two.txt" ]] || fail "submodule, locked: the submodule checkout was touched$(show)"
+git -C "$MACHINE" worktree unlock "$WORK/wt-s_sub"
+pass "a locked worktree with a submodule aborts, nothing deleted, no sudo"
+
+touch "$DIR/s_sub.plan.md"; printf '{"stage":"pr_open"}\n' > "$DIR/s_sub.state.json"
+run "" "$WORK/wt-s_sub" cdd-worktree-done
+[[ $RC -eq 0 ]] || fail "submodule, clean: exited $RC$(show)"
+[[ ! -e "$WORK/wt-s_sub" ]] || fail "submodule, clean: the worktree is still there$(show)"
+! listed "$WORK/wt-s_sub" || fail "submodule, clean: still in git worktree list$(show)"
+[[ ! -e "$MACHINE/.git/worktrees/wt-s_sub" ]] || fail "submodule, clean: its git dir (and submodule clone) is still there$(show)"
+! has_branch s_sub || fail "submodule, clean: the branch was not deleted$(show)"
+[[ ! -e "$DIR/s_sub.md" && ! -e "$DIR/s_sub.plan.md" && ! -e "$DIR/s_sub.state.json" ]] \
+  || fail "submodule, clean: handoff, plan or state was kept$(show)"
+no_sudo || fail "submodule, clean: sudo was called$(show)"
+pass "a clean worktree with a submodule is removed with its branch, handoff, plan and state"
+
+if [[ "$(id -u)" != 0 ]]; then
+  worktree s_perm zero
+  git -C "$WORK/wt-s_perm" submodule update -q --init 2>/dev/null
+  [[ -f "$WORK/wt-s_perm/mod/s.txt" ]] || fail "submodule, permission: fixture has no populated submodule"
+  mkdir -p "$WORK/wt-s_perm/build/sub"; touch "$WORK/wt-s_perm/build/sub/x"
+  chmod 555 "$WORK/wt-s_perm/build/sub"
+  run "y" "$WORK/wt-s_perm" cdd-worktree-done
+  [[ $RC -eq 0 ]] || fail "submodule, permission: exited $RC$(show)"
+  grep -qxF "rm -rf $WORK/wt-s_perm" "$SUDO_LOG" || fail "submodule, permission: expected sudo rm -rf on the worktree root$(show)"
+  [[ ! -e "$WORK/wt-s_perm" ]] || fail "submodule, permission: the worktree is still there$(show)"
+  ! listed "$WORK/wt-s_perm" || fail "submodule, permission: not pruned from git worktree list$(show)"
+  pass "a permission error on a worktree with a submodule still offers sudo rm -rf"
+fi
 
 # --- branch resolution ---------------------------------------------------------
 
