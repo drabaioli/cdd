@@ -597,6 +597,46 @@ cdd-worktree() {
   claude "${launch[@]}"
 }
 
+# cdd-worktree-unsafe <worktree> — return 1, saying why, when removing the worktree
+# would lose work. Untracked files count too, and so does submodule dirt whatever a
+# submodule's `ignore=` says: these are git's own cleanliness flags, which the
+# submodule retry's --force skips (ADR 0042). Porcelain paths are relative to the
+# worktree root.
+cdd-worktree-unsafe() {
+  local dirty n
+  dirty="$(git -C "$1" status --porcelain --ignore-submodules=none)" || return 1
+  if [[ -n "$dirty" ]]; then
+    echo "Worktree has uncommitted changes or untracked files, aborting:" >&2
+    head -n 10 <<<"$dirty" >&2
+    n="$(wc -l <<<"$dirty")"
+    (( n > 10 )) && echo "… and $(( n - 10 )) more" >&2
+    return 1
+  fi
+
+  # A worktree's submodule clones live in its own git dir and die with it: stop on any
+  # commit, on a ref or only in a reflog, that no remote branch or tag has. Offline:
+  # compares against the last fetch. Nested submodules included, and so is a clone
+  # left in modules/ by a deinit, which foreach does not visit.
+  local unpushed gitdir clone c
+  # shellcheck disable=SC2016  # expanded by foreach's shell, per submodule
+  unpushed="$(git -C "$1" submodule foreach --quiet --recursive \
+    'c="$(git rev-list -n 1 --all --reflog --not --remotes --tags)" || exit 1; [ -z "$c" ] || echo "$displaypath"')" || return 1
+  gitdir="$(git -C "$1" rev-parse --absolute-git-dir)" || return 1
+  while IFS= read -r clone; do
+    clone="${clone%/objects}"
+    [[ -f "$clone/HEAD" ]] || continue
+    c="$(git --git-dir="$clone" rev-list -n 1 --all --reflog --not --remotes --tags)" || return 1
+    [[ -z "$c" ]] || unpushed+=$'\n'"${clone#"$gitdir/modules/"}"
+  done < <([[ -d "$gitdir/modules" ]] && find "$gitdir/modules" -type d -name objects -prune)
+  unpushed="$(sed '/^$/d' <<<"$unpushed" | sort -u)"
+  if [[ -n "$unpushed" ]]; then
+    echo "Submodule commits found on no remote branch or tag; removing the worktree would lose them, aborting:" >&2
+    echo "$unpushed" >&2
+    echo "Push them, or remove the worktree by hand (git worktree remove --force)." >&2
+    return 1
+  fi
+}
+
 cdd-worktree-done() {
   if cdd-worktree-reload; then cdd-worktree-done "$@"; return; fi
   cdd-require cdd-worktree-done git jq || return 4
@@ -617,18 +657,8 @@ cdd-worktree-done() {
     return 1
   fi
 
-  # Untracked files count too: `git worktree remove` would refuse them later anyway, and
-  # refusing here names them before anything has moved. Porcelain paths are relative to
-  # the worktree root, whatever the cwd.
-  local dirty n
-  dirty="$(git status --porcelain)" || return 1
-  if [[ -n "$dirty" ]]; then
-    echo "Worktree has uncommitted changes or untracked files, aborting:" >&2
-    head -n 10 <<<"$dirty" >&2
-    n="$(wc -l <<<"$dirty")"
-    (( n > 10 )) && echo "… and $(( n - 10 )) more" >&2
-    return 1
-  fi
+  # Before anything moves; the removal in step 3 runs it again.
+  cdd-worktree-unsafe "$(git rev-parse --show-toplevel)" || return 1
 
   local main_path
   main_path="$(git worktree list --porcelain | awk -v ref="refs/heads/$default_branch" '
@@ -761,8 +791,21 @@ cdd-worktree-done() {
   # artefacts, which git deletes as ignored files); any other failure — a locked
   # worktree, a path that is not one — aborts with nothing deleted. LC_ALL=C because
   # git's and strerror's messages are localized, and the match below reads them.
-  local rm_err
-  if ! rm_err="$(LC_ALL=C git worktree remove "$feature_path" 2>&1)"; then
+  # git refuses any worktree with a populated submodule, clean or not; the one retry's
+  # --force skips only that and git's cleanliness check (both rechecked just before it),
+  # and still refuses a locked worktree, which git checks first (ADR 0042).
+  local rm_err rm_rc=0
+  rm_err="$(LC_ALL=C git worktree remove "$feature_path" 2>&1)" || rm_rc=$?
+  if (( rm_rc )) && [[ "$rm_err" == *"containing submodules"* ]]; then
+    # The checks ran before the pull and the branch prompt; recheck what is there now.
+    if ! cdd-worktree-unsafe "$feature_path"; then
+      echo "Nothing was deleted; worktree left in place." >&2
+      return 1
+    fi
+    rm_rc=0
+    rm_err="$(LC_ALL=C git worktree remove --force "$feature_path" 2>&1)" || rm_rc=$?
+  fi
+  if (( rm_rc )); then
     case "$rm_err" in
       *"Permission denied"*|*"Operation not permitted"*) ;;
       *)
