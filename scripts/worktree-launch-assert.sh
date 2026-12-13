@@ -30,7 +30,8 @@
 #     marker, no command file, an older cdd-state that rejects `lane` outright —
 #     degrades to /cdd-plan with the seeded record (base branch included) intact
 #   - a missing `claude` stops `cdd-worktree` with exit 4, naming it, before any branch
-#     or worktree is created (process doc §2.18)
+#     or worktree is created (process doc §2.18), but a call with no branch still gets
+#     the usage line and exit 1
 #   - launch control: with no flag the launch goes to a shell-function `claude` when
 #     one shadows the binary (cdd-dash relies on it); `--no-launch` launches nothing,
 #     needs no claude, leaves the shell in the worktree and ends stdout with
@@ -374,6 +375,17 @@ nc_out="$(cd "$WORK/machine" && env -i HOME="$HOME_DIR" PATH="$NOCLAUDE_BIN" \
 git -C "$WORK/machine" rev-parse --verify -q refs/heads/feat_noclaude >/dev/null \
   && fail "cdd-worktree with no claude cut the branch"
 pass "a missing claude stops cdd-worktree (exit 4, naming it) before any branch or worktree"
+
+# 10b. A usage error never depends on installed tools: with no branch, the same
+#      claude-less PATH still gets the usage line and exit 1.
+nc_rc=0
+# shellcheck disable=SC2016  # $1 is a `bash -c` positional parameter
+nc_out="$(cd "$WORK/machine" && env -i HOME="$HOME_DIR" PATH="$NOCLAUDE_BIN" \
+  "$BASH" --norc --noprofile -c 'source "$1"; cdd-worktree' _ "$HELPER_WT" \
+  </dev/null 2>&1)" || nc_rc=$?
+{ [[ $nc_rc -eq 1 ]] && grep -qF "usage: cdd-worktree" <<<"$nc_out"; } \
+  || fail "cdd-worktree with no branch and no claude must print usage and exit 1 (exit $nc_rc); got: $nc_out"
+pass "a usage error comes before the tool check"
 
 # 11. Launch control (--no-launch, --launch). All on the retrofitted develop, where the
 #     default first prompt is /cdd-plan.

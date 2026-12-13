@@ -512,9 +512,8 @@ cdd-worktree-default-branch() {
 # and launch flags (--no-launch | --launch [<cmd>]) into the caller's locals, by dynamic
 # scoping as cdd-worktree-adapter does: branch, help, no_launch, and the launcher array the
 # caller pre-sets to its default (empty launches nothing). <optional> is 1 when --launch
-# may come without a command, which then means claude. The launcher is checked here, so a
-# missing one stops before any branch or worktree exists (process doc §2.18). Returns 0,
-# 2 on a usage error, 4 on a missing launcher, each failure after one stderr line.
+# may come without a command, which then means claude. Returns 0, or 2 after one stderr
+# line on a usage error.
 cdd-worktree-launch-opts() {
   local prog="$1" optional="$2" launch_flag=0
   shift 2
@@ -553,14 +552,20 @@ cdd-worktree-launch-opts() {
     echo "$prog: --no-launch and --launch are mutually exclusive." >&2
     return 2
   fi
-  (( help )) && return 0
+  return 0
+}
+
+# cdd-worktree-launcher-check <prog>: return 4, after one stderr line, when the caller's
+# launcher is not there: claude through cdd-require, any other command's first word by
+# `command -v` (a function counts). Callers run it after their usage check and before any
+# branch or worktree exists (process doc §2.18).
+cdd-worktree-launcher-check() {
   if [[ "${launcher[0]:-}" == claude ]]; then
-    cdd-require "$prog" claude || return 4
+    cdd-require "$1" claude || return 4
   elif (( ${#launcher[@]} )) && ! command -v "${launcher[0]}" >/dev/null 2>&1; then  # posture: required
-    echo "$prog: launch command '${launcher[0]}' not found." >&2
+    echo "$1: launch command '${launcher[0]}' not found." >&2
     return 4
   fi
-  return 0
 }
 
 cdd-worktree() {
@@ -573,8 +578,8 @@ cdd-worktree() {
     (( help )) && return 0
     return 1
   fi
-  # Required tools (process doc §2.18), before any branch or worktree exists; the
-  # launcher (claude by default) was checked by the parser for the same reason.
+  # Required tools (process doc §2.18), before any branch or worktree exists.
+  cdd-worktree-launcher-check cdd-worktree || return 4
   cdd-require cdd-worktree git jq || return 4
 
   # The sibling worktree name is derived from $PWD; run from a feature worktree
@@ -1327,6 +1332,7 @@ cdd-worktree-resume() {
     echo "usage: cdd-worktree-resume [<branch>] [--no-launch | --launch [<cmd>]]" >&2
     return 0
   fi
+  cdd-worktree-launcher-check cdd-worktree-resume || return 4
   cdd-require cdd-worktree-resume git jq || return 4
 
   # A broken code-host adapter stops the resume before anything is fetched or created.
