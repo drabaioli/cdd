@@ -21,6 +21,11 @@
 #   - and on the task's lane before its stage: a small-change task still at `scoped`
 #     is sent to /cdd-small-change rather than told to open a PR on work that does
 #     not exist, while one already built falls through to the review-side commands
+#   - launch control: `--no-launch` launches nothing and ends stdout with
+#     `worktree: <abs path>` / `next: <command>` (`next:` alone on the review side);
+#     bare `--launch` launches claude on the unique next command, or with no prompt
+#     when there is none (discovery mode included); `--launch <cmd>` runs <cmd> with
+#     the next command
 #
 # Usage: scripts/worktree-resume-assert.sh
 # Takes no arguments; it provisions and tears down its own temp tree. A stubbed
@@ -99,7 +104,7 @@ git clone -q "$WORK/origin.git" "$WORK/seed" 2>/dev/null  # empty-repo warning i
 )
 
 # Run the helper in a subshell so its `cd` and `set` don't leak into the test.
-# $1 = clone dir, $2 = branch arg (may be empty), $3 = stdin for discovery prompt.
+# $1 = clone dir, $2 = stdin for the discovery prompt, $3.. = the helper's arguments.
 run_resume() {
   (
     cd "$1"
@@ -109,11 +114,7 @@ run_resume() {
     export PATH="$WORK/bin:$PATH"
     # shellcheck source=/dev/null
     source "$HELPER"
-    if [[ -z "$2" ]]; then
-      cdd-worktree-resume <<<"$3"
-    else
-      cdd-worktree-resume "$2"
-    fi
+    cdd-worktree-resume "${@:3}" <<<"$2"
   )
 }
 
@@ -121,7 +122,7 @@ run_resume() {
 git clone -q "$WORK/origin.git" "$WORK/repoA"
 : > "$CLAUDE_STUB_LOG"
 set +e
-run_resume "$WORK/repoA" "$FEATURE_A" "" >/dev/null 2>&1
+run_resume "$WORK/repoA" "" "$FEATURE_A" >/dev/null 2>&1
 rc=$?
 set -e
 [[ "$rc" -eq 0 ]] || fail "cdd-worktree-resume $FEATURE_A exited $rc"
@@ -139,7 +140,7 @@ pass "explicit resume created a tracking worktree without launching claude"
 # 3. Re-running on the same branch detects the existing worktree.
 : > "$CLAUDE_STUB_LOG"
 set +e
-run_resume "$WORK/repoA" "$FEATURE_A" "" >/dev/null 2>&1
+run_resume "$WORK/repoA" "" "$FEATURE_A" >/dev/null 2>&1
 rc=$?
 set -e
 [[ "$rc" -eq 0 ]] || fail "second cdd-worktree-resume $FEATURE_A exited $rc (expected 0)"
@@ -153,7 +154,7 @@ pass "already-exists resume returns 0 without launching claude"
 git clone -q "$WORK/origin.git" "$WORK/repoB"
 : > "$CLAUDE_STUB_LOG"
 set +e
-run_resume "$WORK/repoB" "" "1" >/dev/null 2>&1
+run_resume "$WORK/repoB" 1 >/dev/null 2>&1
 rc=$?
 set -e
 [[ "$rc" -eq 0 ]] || fail "discovery cdd-worktree-resume exited $rc"
@@ -170,7 +171,7 @@ pass "discovery mode resumed the selected remote branch"
 git clone -q "$WORK/origin.git" "$WORK/repoC"
 git -C "$WORK/seed" push -q origin --delete "$FEATURE_C"
 set +e
-list_out="$(run_resume "$WORK/repoC" "" "0" 2>/dev/null)"
+list_out="$(run_resume "$WORK/repoC" 0 2>/dev/null)"
 set -e
 grep -q "$FEATURE_A" <<<"$list_out" || fail "discovery should list live $FEATURE_A"
 grep -q "$FEATURE_B" <<<"$list_out" || fail "discovery should list live $FEATURE_B"
@@ -184,7 +185,7 @@ pass "discovery prunes branches deleted on the remote"
 #    resume drops it, so show-ref then fails.
 : > "$CLAUDE_STUB_LOG"
 set +e
-run_resume "$WORK/repoC" "$FEATURE_C" "" >/dev/null 2>&1
+run_resume "$WORK/repoC" "" "$FEATURE_C" >/dev/null 2>&1
 rc=$?
 set -e
 [[ "$rc" -ne 0 ]] || fail "explicit resume of remote-deleted $FEATURE_C should exit non-zero"
@@ -203,7 +204,7 @@ mkdir -p "$state_dir"
 printf '{"schema_version":1,"branch":"%s","stage":"plan_written","pr":null,"sessions":[]}\n' \
   "$FEATURE_B" > "$state_dir/$FEATURE_B.state.json"
 set +e
-out="$(run_resume "$WORK/repoD" "$FEATURE_B" "" 2>&1)"
+out="$(run_resume "$WORK/repoD" "" "$FEATURE_B" 2>&1)"
 rc=$?
 set -e
 [[ "$rc" -eq 0 ]] || fail "resume of a plan_written task exited $rc: $out"
@@ -218,7 +219,7 @@ mkdir -p "$state_dir"
 printf '{"schema_version":1,"branch":"%s","stage":"implementation_done","pr":null,"sessions":[]}\n' \
   "$FEATURE_B" > "$state_dir/$FEATURE_B.state.json"
 set +e
-out="$(run_resume "$WORK/repoE" "$FEATURE_B" "" 2>&1)"
+out="$(run_resume "$WORK/repoE" "" "$FEATURE_B" 2>&1)"
 rc=$?
 set -e
 [[ "$rc" -eq 0 ]] || fail "resume of an implementation_done task exited $rc: $out"
@@ -246,7 +247,7 @@ mkdir -p "$state_dir"
 printf '{"schema_version":1,"branch":"%s","stage":"scoped","pr":null,"lane":"small","sessions":[]}\n' \
   "$FEATURE_B" > "$state_dir/$FEATURE_B.state.json"
 set +e
-out="$(run_resume "$WORK/repoF" "$FEATURE_B" "" 2>&1)"
+out="$(run_resume "$WORK/repoF" "" "$FEATURE_B" 2>&1)"
 rc=$?
 set -e
 [[ "$rc" -eq 0 ]] || fail "resume of a scoped small-change task exited $rc: $out"
@@ -263,12 +264,71 @@ mkdir -p "$state_dir"
 printf '{"schema_version":1,"branch":"%s","stage":"implementation_done","pr":null,"lane":"small","sessions":[]}\n' \
   "$FEATURE_B" > "$state_dir/$FEATURE_B.state.json"
 set +e
-out="$(run_resume "$WORK/repoG" "$FEATURE_B" "" 2>&1)"
+out="$(run_resume "$WORK/repoG" "" "$FEATURE_B" 2>&1)"
 rc=$?
 set -e
 [[ "$rc" -eq 0 ]] || fail "resume of a built small-change task exited $rc: $out"
 grep -q "/cdd-pre-pr" <<<"$out" \
   || fail "a built small-change task must get the review-side guidance. Output:\n$out"
 pass "a small-change task past implementation keeps the review-side guidance"
+
+# 8. Launch control. Each case resumes $FEATURE_B (which now ships cdd-small-change.md)
+#    on a fresh clone with its own record: new_clone <name> <stage> [<lane>].
+new_clone() {
+  local lane=null
+  [[ -z "${3:-}" ]] || lane="\"$3\""
+  git clone -q "$WORK/origin.git" "$WORK/$1"
+  mkdir -p "$WORK/home/.cdd/handoffs/$1"
+  printf '{"schema_version":1,"branch":"%s","stage":"%s","pr":null,"lane":%s,"sessions":[]}\n' \
+    "$FEATURE_B" "$2" "$lane" > "$WORK/home/.cdd/handoffs/$1/$FEATURE_B.state.json"
+  : > "$CLAUDE_STUB_LOG"
+}
+cat > "$WORK/bin/mylaunch" <<'EOF'
+#!/usr/bin/env bash
+echo "mylaunch $*" >> "$CLAUDE_STUB_LOG"
+EOF
+chmod +x "$WORK/bin/mylaunch"
+
+# --no-launch at plan_written: nothing launched, the two fixed lines at the end.
+new_clone repoH plan_written
+out="$(run_resume "$WORK/repoH" "" "$FEATURE_B" --no-launch 2>/dev/null)" \
+  || fail "resume --no-launch failed: $out"
+[[ ! -s "$CLAUDE_STUB_LOG" ]] || fail "--no-launch must launch nothing. Log: $(cat "$CLAUDE_STUB_LOG")"
+[[ "$(tail -n 2 <<<"$out")" == "worktree: $WORK/repoH-$FEATURE_B"$'\n'"next: /cdd-implement" ]] \
+  || fail "--no-launch at plan_written must end with the worktree and next lines. Output:\n$out"
+pass "launch control: --no-launch prints worktree and next (/cdd-implement), launches nothing"
+
+# --no-launch on the review side: no single next command, so `next:` stands alone.
+new_clone repoI implementation_done
+out="$(run_resume "$WORK/repoI" "" "$FEATURE_B" --no-launch 2>/dev/null)" \
+  || fail "resume --no-launch failed: $out"
+[[ "$(tail -n 1 <<<"$out")" == "next:" ]] \
+  || fail "--no-launch on the review side must end with a bare 'next:'. Output:\n$out"
+grep -q "/cdd-pre-pr" <<<"$out" || fail "the review-side Next: line must still print. Output:\n$out"
+pass "launch control: --no-launch prints a bare next: on the review side"
+
+# Bare --launch launches claude on the unique next command.
+new_clone repoJ plan_written
+run_resume "$WORK/repoJ" "" "$FEATURE_B" --launch >/dev/null 2>&1 || fail "resume --launch failed"
+[[ "$(cat "$CLAUDE_STUB_LOG")" == "claude /cdd-implement" ]] \
+  || fail "bare --launch must launch claude /cdd-implement. Log: $(cat "$CLAUDE_STUB_LOG")"
+pass "launch control: bare --launch launches claude on the next command"
+
+# Discovery with bare --launch: --launch does not swallow the missing branch, and with
+# no single next command claude gets no prompt (the stub logs "claude " for no args).
+new_clone repoK implementation_done
+out="$(run_resume "$WORK/repoK" 1 --launch 2>&1)" || fail "discovery resume --launch failed: $out"
+[[ "$(cat "$CLAUDE_STUB_LOG")" == "claude " ]] \
+  || fail "--launch with no single next command must launch claude with no prompt. Log: $(cat "$CLAUDE_STUB_LOG")"
+grep -q "/cdd-pre-pr" <<<"$out" || fail "the review-side Next: line must still print. Output:\n$out"
+pass "launch control: discovery + bare --launch launches claude with no prompt"
+
+# --launch <cmd> runs the command with the next command (small lane at scoped).
+new_clone repoL scoped small
+run_resume "$WORK/repoL" "" "$FEATURE_B" --launch "mylaunch --x" >/dev/null 2>&1 \
+  || fail "resume --launch mylaunch failed"
+[[ "$(cat "$CLAUDE_STUB_LOG")" == "mylaunch --x /cdd-small-change" ]] \
+  || fail "--launch <cmd> must run <cmd> with the next command. Log: $(cat "$CLAUDE_STUB_LOG")"
+pass "launch control: --launch <cmd> runs <cmd> with the next command"
 
 echo "all worktree-resume smoke checks passed"

@@ -24,7 +24,7 @@ curl -fsSL https://raw.githubusercontent.com/drabaioli/cdd/main/tools/cdd-worktr
 
 `git`, bash >= 4, `jq` and `claude` are required (process doc §2.18, [ADR 0019](adr/0019-declare-a-dependency-posture.md)). Both helpers carry one marker-fenced block — `cdd-require-hint` and `cdd-require <prog> <tool>...` — which checks each tool (`bash` meaning the bash on `PATH` reports major >= 4, since the shims run `#!/usr/bin/env bash`), prints one line per missing tool naming it and how to install it, and returns 4. The block is duplicated byte-for-byte in both files rather than sourced from a third, because the helpers install and run independently; the function names are the same in both, so a shell that sources both keeps whichever came last, which is harmless only because the `posture` gate holds the two blocks identical.
 
-It runs in two places. **At install**, `install` checks the whole set before writing anything, so a refused install leaves `HOME` untouched; the bootstrap script sources `cdd-state.sh` and runs the same check (after an inline bash >= 4 check, since sourcing needs it). **At runtime**, each public command checks the tools it uses before any side effect: `cdd-worktree <branch>` checks `git`, `jq` and `claude` before the branch and worktree exist; `done`, `list`, `gc` and `resume` check `git` and `jq`; `cdd-state` checks `jq` for every verb except `stages` (a capability probe that must answer anywhere), `install` (its own full check) and help. `sync` and `update` let the install's stderr (and the state install's inside it) through, so a refusal's reason reaches the user. `install-smoke-assert.sh` and `worktree-launch-assert.sh` pin both halves.
+It runs in two places. **At install**, `install` checks the whole set before writing anything, so a refused install leaves `HOME` untouched; the bootstrap script sources `cdd-state.sh` and runs the same check (after an inline bash >= 4 check, since sourcing needs it). **At runtime**, each public command checks the tools it uses before any side effect: `cdd-worktree <branch>` checks `git`, `jq` and its launcher (`claude` by default, a `--launch` command's first word otherwise, nothing under `--no-launch`; [Launch control](#launch-control---no-launch---launch)) before the branch and worktree exist; `done`, `list`, `gc` and `resume` check `git` and `jq`; `cdd-state` checks `jq` for every verb except `stages` (a capability probe that must answer anywhere), `install` (its own full check) and help. `sync` and `update` let the install's stderr (and the state install's inside it) through, so a refusal's reason reaches the user. `install-smoke-assert.sh` and `worktree-launch-assert.sh` pin both halves.
 
 ## PATH shims and the cwd constraint
 
@@ -54,6 +54,30 @@ The `toolchain-sync` gate (`scripts/toolchain-sync-assert.sh`) pins all of this 
 The probe covers only the helper-newer-than-project direction. For the reverse — a retrofitted project meeting a `cdd-state` that predates `plan_written`, which would reject the write and stall the task invisibly — the helper asks `cdd-state stages` (a read-only accessor answered before `cdd-state`'s own `jq` check, so a host without `jq` still gets the true answer rather than a refusal) and prints one warning line, naming `update`, if the stage is missing. An outdated `cdd-worktree` cannot warn about its own age; that direction is closed instead by keeping the install current ([Staying current](#staying-current)). Both probe cases are pinned by `scripts/worktree-launch-assert.sh`.
 
 Inside the retrofitted branch the helper makes a second, independent decision: which **lane** the task takes. It reads `.lane` from the state record with the same `jq` idiom it already uses for `base_branch`, and launches `/cdd-small-change` only when the marker says `small` *and* `.claude/commands/cdd-small-change.md` exists in the worktree it just created. The two conditions are deliberately both required — the marker crosses machines on the task ref, so it can arrive in a project that does not ship the command. Every other outcome (no record, no marker, an unrecognised value, a helper predating this code) leaves the `/cdd-plan` default: a lost marker costs a window and can never skip a gate. `$handoff_dir` is absolute, so the read still resolves after the `cd` into the new worktree. Pinned by `scripts/worktree-launch-assert.sh` in all four directions.
+
+## Launch control (`--no-launch`, `--launch`)
+
+```
+cdd-worktree <branch> [--no-launch | --launch <cmd>]
+cdd-worktree-resume [<branch>] [--no-launch | --launch [<cmd>]]
+```
+
+With no flag nothing changes, and no config or env var is involved: `cdd-worktree` launches `claude` on the first prompt chosen above, and `cdd-worktree-resume` launches nothing (cdd-dash runs it bare and keeps an interactive shell in the worktree). Both commands parse through one function, `cdd-worktree-launch-opts`, which also keeps the option-shaped-argument guard.
+
+**The default launcher stays shadowable.** It is the bare name `claude` expanded from a variable, so a shell function named `claude` still takes the launch; never `command claude`, `env claude` or an absolute path. cdd-dash's remote mode depends on this: it runs `cdd-worktree <branch>` under `claude() { command claude --remote-control <name> "$@"; }`. `scripts/worktree-launch-assert.sh` pins it with such a function, so breaking the coupling fails on CDD's side.
+
+**`--launch <cmd>`** runs `<cmd>` in place of `claude` with exactly the arguments `claude` would get (a wrapper, a pinned binary, `claude --remote-control <name>`). The value is split on whitespace with no quoting, so an argument that contains a space needs a wrapper script or shell function. On resume, a bare `--launch` means `claude`, and `--launch` takes the next argument unless it looks like an option, so the branch comes before it. Resume launches `<cmd> <next>` when the next command is unique (`/cdd-small-change` for a small task at `scoped`, `/cdd-implement` at `plan_written`), otherwise `<cmd>` with no prompt, still printing the review-side options.
+
+**`--no-launch`** creates the worktree, `cd`s into it and launches nothing; stdout ends with exactly two lines, for a coordinator driving sessions through the Agent SDK or a human opening the worktree in an IDE:
+
+```
+worktree: <absolute worktree path>
+next: <command>
+```
+
+`next:` stands alone when there is no single next command: resume on the review side, and the pre-split prompt (`TRANSITIONAL(#181)`; with `--launch` that path passes `<cmd>` the same pre-split arguments).
+
+**Tool check.** The launcher is checked before any branch or worktree exists: `claude` through `cdd-require`, any other command's first word with `command -v` (a shell function counts), a miss exiting 4 with one line naming it. `--no-launch` needs no `claude`. Both flags together, or `cdd-worktree`'s `--launch` without a command, exit 2. Resume's early return for a branch already checked out is unchanged: it launches nothing and prints no fixed lines. Pinned by `worktree-launch-assert.sh` and `worktree-resume-assert.sh`.
 
 ## Runtime derivation
 
@@ -143,7 +167,7 @@ The small-change lane never passes through `plan_written`: it writes no plan fil
 
 ## Resume discovery (`cdd-worktree-resume`)
 
-The closing "Next:" line branches on the resumed task's **lane first, then its `stage`**. A small-change task that has not been built yet sits at `scoped`, which is not `plan_written` and would otherwise fall through to "open a PR" on a branch with no work in it; so `lane == small` plus `stage == scoped` plus the command file present sends it to `/cdd-small-change`. Otherwise a task parked at `plan_written` has an approved plan on disk and no code, so it is sent to `/cdd-implement`; anything else gets the review-side commands — including a small-change task that is already built, and one that took the off-ramp into `/cdd-plan`, which is at `plan_written` and falls through correctly. The stage is read straight from the materialized record with `jq` rather than through `cdd-state`, keeping the two separately-installed helpers independent at runtime — the same derivation `cdd-worktree` already does for `base_branch`.
+The closing "Next:" line branches on the resumed task's **lane first, then its `stage`**. A small-change task that has not been built yet sits at `scoped`, which is not `plan_written` and would otherwise fall through to "open a PR" on a branch with no work in it; so `lane == small` plus `stage == scoped` plus the command file present sends it to `/cdd-small-change`. Otherwise a task parked at `plan_written` has an approved plan on disk and no code, so it is sent to `/cdd-implement`; anything else gets the review-side commands — including a small-change task that is already built, and one that took the off-ramp into `/cdd-plan`, which is at `plan_written` and falls through correctly. The stage is read straight from the materialized record with `jq` rather than through `cdd-state`, keeping the two separately-installed helpers independent at runtime — the same derivation `cdd-worktree` already does for `base_branch`. `--no-launch` and `--launch` act on that next command ([Launch control](#launch-control---no-launch---launch)).
 
 The no-argument discovery mode fetches with `--prune`, so remote-tracking refs for branches deleted on the remote (as GitHub does when a PR merges) drop out before the listing. What remains — the default branch plus the feature branches still live on the remote, minus those already checked out locally — is exactly the resumable set, whether or not a branch has a PR yet.
 

@@ -274,11 +274,13 @@ expect_fail "check 7 catches a plan-file section the consumer stopped naming" \
   "section 'Dead ends' is written by"
 
 # --- Check 8: lane-marker contract --------------------------------------------
-# Sever the CONSUMER's resume path only, leaving the launch path intact. That is the
-# realistic one-sided edit — and the one nothing else would catch, because a lane that
-# stops routing degrades to the standard lane, which looks like a working workflow.
+# Sever the CONSUMER's resume path only (its guidance and its launch target), leaving
+# the launch path intact. That is the realistic one-sided edit — and the one nothing else
+# would catch, because a lane that stops routing degrades to the standard lane, which
+# looks like a working workflow.
 fresh_sandbox
-sandbox_sed 's|run /cdd-small-change|run /cdd-plan|' tools/cdd-worktree.sh
+sandbox_sed '/^cdd-worktree-resume\(\) \{/,/^\}/{s|run /cdd-small-change|run /cdd-plan|;s|next="/cdd-small-change"|next="/cdd-plan"|;}' \
+  tools/cdd-worktree.sh
 expect_fail "check 8 catches a lane consumer that stopped routing on one path" \
   "no longer routes a resumed task to /cdd-small-change"
 

@@ -31,6 +31,12 @@
 #     degrades to /cdd-plan with the seeded record (base branch included) intact
 #   - a missing `claude` stops `cdd-worktree` with exit 4, naming it, before any branch
 #     or worktree is created (process doc §2.18)
+#   - launch control: with no flag the launch goes to a shell-function `claude` when
+#     one shadows the binary (cdd-dash relies on it); `--no-launch` launches nothing,
+#     needs no claude, leaves the shell in the worktree and ends stdout with
+#     `worktree: <abs path>` / `next: <command>`; `--launch <cmd>` runs <cmd> with
+#     exactly claude's arguments; a missing launcher stops with exit 4 before any
+#     branch or worktree, and a flag misuse with exit 2
 #
 # Usage: scripts/worktree-launch-assert.sh
 # Takes no arguments; provisions and tears down its own temp tree. Requires jq (a
@@ -172,7 +178,7 @@ run_worktree() {
     export HOME="$HOME_DIR" PATH="$WORK/bin:$PATH"
     # shellcheck source=/dev/null
     source "$HELPER_WT"
-    cdd-worktree "$1"
+    cdd-worktree "$@"
   )
 }
 
@@ -271,15 +277,21 @@ pass "first prompt: an outdated cdd-state produces one visible skew warning, lau
 #    routes only when the marker AND the command file are both present; every miss
 #    degrades to /cdd-plan, so a lost marker can never skip a gate.
 
+# prep_task <branch> [<lane>]: seed a task on develop with a handoff (and a lane when
+# given), and empty the launch log.
+prep_task() {
+  run_state seed "$1" --base "$BASE_BRANCH" >/dev/null 2>&1 || fail "seed $1 failed"
+  [[ -z "${2:-}" ]] || run_state lane "$1" "$2" >/dev/null 2>&1 \
+    || fail "cdd-state lane $1 $2 failed"
+  printf '# Task: %s\n\nbody\n' "$1" > "$DIR/$1.md"
+  : > "$CLAUDE_STUB_LOG"
+}
+
 # Seed a task (marking its lane when $3 is given), launch it, and assert which first
 # prompt claude got. The routing cases below differ only in those three values.
 launch_task() {
   local branch="$1" expect="$2" lane="${3:-}"
-  run_state seed "$branch" --base "$BASE_BRANCH" >/dev/null 2>&1 || fail "seed $branch failed"
-  [[ -z "$lane" ]] || run_state lane "$branch" "$lane" >/dev/null 2>&1 \
-    || fail "cdd-state lane $branch $lane failed"
-  printf '# Task: %s\n\nbody\n' "$branch" > "$DIR/$branch.md"
-  : > "$CLAUDE_STUB_LOG"
+  prep_task "$branch" "$lane"
   run_worktree "$branch" >/dev/null 2>&1 || fail "cdd-worktree $branch failed"
   grep -qx -- "claude $expect" "$CLAUDE_STUB_LOG" \
     || fail "$branch: expected a launch on $expect alone. Log: $(cat "$CLAUDE_STUB_LOG")"
@@ -345,7 +357,7 @@ pass "lane routing: an older cdd-state rejects only the lane call, keeping the r
 NOCLAUDE_BIN="$WORK/noclaude-bin"
 mkdir -p "$NOCLAUDE_BIN"
 ln -sf "$BASH" "$NOCLAUDE_BIN/bash"
-for t in git jq dirname basename cksum; do
+for t in git jq dirname basename cksum grep; do
   ln -sf "$(command -v "$t")" "$NOCLAUDE_BIN/$t"
 done
 run_state seed feat_noclaude --base "$BASE_BRANCH" >/dev/null 2>&1 || fail "seed feat_noclaude failed"
@@ -362,5 +374,94 @@ nc_out="$(cd "$WORK/machine" && env -i HOME="$HOME_DIR" PATH="$NOCLAUDE_BIN" \
 git -C "$WORK/machine" rev-parse --verify -q refs/heads/feat_noclaude >/dev/null \
   && fail "cdd-worktree with no claude cut the branch"
 pass "a missing claude stops cdd-worktree (exit 4, naming it) before any branch or worktree"
+
+# 11. Launch control (--no-launch, --launch). All on the retrofitted develop, where the
+#     default first prompt is /cdd-plan.
+
+# 11a. The default launch must stay shadowable: cdd-dash's remote mode wraps claude in a
+#      shell function, so the function, not the PATH stub, has to get the launch.
+prep_task feat_shadow
+(
+  cd "$WORK/machine"
+  # shellcheck disable=SC2030,SC2031  # per-subshell HOME/PATH isolation is intended
+  export HOME="$HOME_DIR" PATH="$WORK/bin:$PATH"
+  # shellcheck source=/dev/null
+  source "$HELPER_WT"
+  # shellcheck disable=SC2317  # invoked indirectly, by cdd-worktree's launch
+  claude() { echo "shadow $*" >> "$CLAUDE_STUB_LOG"; }
+  cdd-worktree feat_shadow
+) >/dev/null 2>&1 || fail "cdd-worktree feat_shadow failed"
+[[ "$(cat "$CLAUDE_STUB_LOG")" == "shadow /cdd-plan" ]] \
+  || fail "the default launch must reach a shell-function claude. Log: $(cat "$CLAUDE_STUB_LOG")"
+pass "launch control: the default launch reaches a shell function shadowing claude"
+
+# 11b. --no-launch: nothing launched, the shell is left in the worktree, and stdout ends
+#      with the two fixed lines.
+prep_task feat_nolaunch
+WT_NL="$WORK/${REPO_NAME}-feat_nolaunch"
+nl_out="$(run_worktree feat_nolaunch --no-launch 2>/dev/null; echo "rc:$?")"
+[[ "$nl_out" == *"rc:0" ]] || fail "cdd-worktree --no-launch failed; got: $nl_out"
+[[ ! -s "$CLAUDE_STUB_LOG" ]] || fail "--no-launch must launch nothing. Log: $(cat "$CLAUDE_STUB_LOG")"
+[[ "$(tail -n 3 <<<"$nl_out")" == "worktree: $WT_NL"$'\n'"next: /cdd-plan"$'\n'"rc:0" ]] \
+  || fail "--no-launch must end stdout with the worktree and next lines; got: $nl_out"
+nl_pwd="$(
+  cd "$WORK/machine"
+  # shellcheck disable=SC2030,SC2031  # per-subshell HOME/PATH isolation is intended
+  export HOME="$HOME_DIR" PATH="$WORK/bin:$PATH"
+  # shellcheck source=/dev/null
+  source "$HELPER_WT"
+  prep_task feat_nolaunch_cd >/dev/null
+  cdd-worktree feat_nolaunch_cd --no-launch >/dev/null 2>&1 && pwd
+)"
+[[ "$nl_pwd" == "$WORK/${REPO_NAME}-feat_nolaunch_cd" ]] \
+  || fail "--no-launch must leave the shell in the worktree; pwd was '$nl_pwd'"
+pass "launch control: --no-launch launches nothing, cds in and prints worktree/next"
+
+# 11c. --no-launch needs no claude: the same claude-less PATH as test 10 succeeds.
+prep_task feat_noclaude_nl
+nc_rc=0
+# shellcheck disable=SC2016  # $1 is a `bash -c` positional parameter
+nc_out="$(cd "$WORK/machine" && env -i HOME="$HOME_DIR" PATH="$NOCLAUDE_BIN" \
+  GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_GLOBAL="$GIT_CONFIG_GLOBAL" \
+  "$BASH" --norc --noprofile -c 'source "$1"; cdd-worktree feat_noclaude_nl --no-launch' _ "$HELPER_WT" \
+  </dev/null 2>&1)" || nc_rc=$?
+[[ $nc_rc -eq 0 && -d "$WORK/${REPO_NAME}-feat_noclaude_nl" ]] \
+  || fail "--no-launch with no claude must create the worktree (exit $nc_rc); got: $nc_out"
+pass "launch control: --no-launch needs no claude"
+
+# 11d. --launch <cmd> gets exactly the arguments claude would have: here a small-lane
+#      task, so /cdd-small-change, after the command's own words.
+cat > "$WORK/bin/mylaunch" <<'EOF'
+#!/usr/bin/env bash
+echo "mylaunch $*" >> "$CLAUDE_STUB_LOG"
+EOF
+chmod +x "$WORK/bin/mylaunch"
+prep_task feat_custom small
+run_worktree feat_custom --launch "mylaunch --flag x" >/dev/null 2>&1 \
+  || fail "cdd-worktree --launch failed"
+[[ "$(cat "$CLAUDE_STUB_LOG")" == "mylaunch --flag x /cdd-small-change" ]] \
+  || fail "--launch must run the command with claude's arguments, and no claude. Log: $(cat "$CLAUDE_STUB_LOG")"
+pass "launch control: --launch <cmd> runs <cmd> with claude's arguments"
+
+# 11e. A launcher that is not there stops before anything is created.
+prep_task feat_nosuch
+ns_rc=0
+ns_out="$(run_worktree feat_nosuch --launch nosuchcmd 2>&1)" || ns_rc=$?
+{ [[ $ns_rc -eq 4 ]] && grep -qF "nosuchcmd" <<<"$ns_out"; } \
+  || fail "--launch with a missing command must exit 4 naming it (exit $ns_rc); got: $ns_out"
+[[ ! -e "$WORK/${REPO_NAME}-feat_nosuch" ]] || fail "--launch nosuchcmd created the worktree"
+git -C "$WORK/machine" rev-parse --verify -q refs/heads/feat_nosuch >/dev/null \
+  && fail "--launch nosuchcmd cut the branch"
+pass "launch control: a missing launcher stops (exit 4) before any branch or worktree"
+
+# 11f. Flag misuse: both flags, or --launch with no command, exit 2 and create nothing.
+for args in "--no-launch --launch mylaunch" "--launch"; do
+  bad_rc=0
+  # shellcheck disable=SC2086  # $args is word-split on purpose
+  run_worktree feat_nosuch $args >/dev/null 2>&1 || bad_rc=$?
+  [[ $bad_rc -eq 2 ]] || fail "cdd-worktree feat_nosuch $args must exit 2 (got $bad_rc)"
+  [[ ! -e "$WORK/${REPO_NAME}-feat_nosuch" ]] || fail "cdd-worktree feat_nosuch $args created the worktree"
+done
+pass "launch control: both flags, or --launch with no command, exit 2"
 
 echo "all worktree-launch smoke checks passed"
