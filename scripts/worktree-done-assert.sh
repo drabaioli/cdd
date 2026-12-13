@@ -166,7 +166,7 @@ run() {
 show() { printf '\n--- stdout\n%s\n--- stderr\n%s\n--- sudo log\n%s\n' \
   "$(cat "$WORK/out")" "$(cat "$WORK/err")" "$(cat "$SUDO_LOG")"; }
 has_branch() { git -C "$MACHINE" show-ref --verify --quiet "refs/heads/$1"; }
-listed() { git -C "$MACHINE" worktree list --porcelain | grep -qxF "worktree $1"; }
+listed() { grep -qxF "worktree $1" < <(git -C "$MACHINE" worktree list --porcelain); }
 no_sudo() { [[ ! -s "$SUDO_LOG" ]]; }
 
 # --- removal -------------------------------------------------------------------

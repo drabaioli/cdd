@@ -52,7 +52,7 @@ fail=0
 note() { echo "  $*" >&2; fail=1; }
 
 whitelisted() {
-  grep -vE '^[[:space:]]*(#|$)' "$WHITELIST" | grep -qxF -- "$1"
+  grep -qxF -- "$1" < <(grep -vE '^[[:space:]]*(#|$)' "$WHITELIST")
 }
 
 # --- Check: command-name resolution -------------------------------------------
@@ -283,10 +283,10 @@ check_plan_sections() {
 # (mawk keeps `\(`, gawk strips it and warns), so a backslash here matches on one host
 # and silently stops matching on the next.
 lane_routes_in() {  # lane_routes_in <function-name>
-  awk -v fn="$1() {" '$0 == fn { inside = 1; next } inside && /^}/ { exit } inside' \
-    "$WT_HELPER" \
-    | grep -v '^[[:space:]]*#' \
-    | grep -qE -- '/cdd-small-change([^.]|$)'
+  grep -qE -- '/cdd-small-change([^.]|$)' < <(
+    awk -v fn="$1() {" '$0 == fn { inside = 1; next } inside && /^}/ { exit } inside' \
+      "$WT_HELPER" \
+      | grep -v '^[[:space:]]*#')
 }
 
 check_lane_marker() {

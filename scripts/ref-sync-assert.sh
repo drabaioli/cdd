@@ -158,7 +158,7 @@ run_state "$WORK/machineA" "$HOME_A" seed "$FEATURE" --base "$BASE_TASK" >/dev/n
 # The lane marker is written by /cdd-next-step right after seed, in the same session.
 run_state "$WORK/machineA" "$HOME_A" lane "$FEATURE" small >/dev/null 2>&1 \
   || fail "cdd-state lane failed on machine A"
-git -C "$WORK/machineA" ls-remote origin "refs/cdd/$FEATURE" | grep -q "refs/cdd/$FEATURE" \
+grep -q "refs/cdd/$FEATURE" < <(git -C "$WORK/machineA" ls-remote origin "refs/cdd/$FEATURE") \
   || fail "seed did not push refs/cdd/$FEATURE to origin"
 [[ "$(jq -r '.base_branch' "$DIR_A/$FEATURE.state.json")" == "$BASE_TASK" ]] \
   || fail "seed --base did not record base_branch on machine A"

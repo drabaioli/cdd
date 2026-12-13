@@ -51,12 +51,20 @@
 # stays compatible with every project version. See the process doc section 2.8.
 #
 # Provides (when sourced):
-#   cdd-worktree <branch>   Create a new worktree for <branch> and launch
+#   cdd-worktree <branch> [--no-launch | --launch <cmd>]
+#                           Create a new worktree for <branch> and launch
 #                               `claude` in it with the suggested first prompt
 #                               already submitted. Requires a
 #                               handoff file at
 #                               ~/.cdd/handoffs/<repo-name>/<branch>.md (run
 #                               /cdd-next-step first). Run from the main worktree.
+#                               --no-launch creates the worktree and cds into it,
+#                               launches nothing, and ends stdout with
+#                               `worktree: <abs path>` and `next: <command>`
+#                               (`next:` alone when there is no single one).
+#                               --launch <cmd> runs <cmd> in place of `claude`
+#                               with the same arguments; <cmd> is split on
+#                               whitespace, with no quoting.
 #
 #   cdd-worktree-done       After the feature branch has landed (or you've
 #                               decided to abandon it), run this from the
@@ -77,16 +85,21 @@
 #                               stale entries (handoff with no branch and no
 #                               worktree) so they're obvious to clean up.
 #
-#   cdd-worktree-resume [<branch>]
+#   cdd-worktree-resume [<branch>] [--no-launch | --launch [<cmd>]]
 #                           Pick up a task started on another machine: recreate
 #                               a worktree tracking an EXISTING remote branch
 #                               (no handoff required) and cd into it, ready for
 #                               you to run /cdd-implement (a task parked at
 #                               plan_written), or /cdd-process-pr,
 #                               /cdd-merge-base, or /cdd-pre-pr. With no
-#                               argument, lists remote feature branches not
+#                               branch, lists remote feature branches not
 #                               already checked out and prompts for one. Run
-#                               from the main worktree.
+#                               from the main worktree. Launches nothing by
+#                               default; --no-launch prints the same two lines as
+#                               cdd-worktree's; --launch [<cmd>] runs <cmd>
+#                               (default `claude`) with the next command when it
+#                               is unique, else with none. The branch comes
+#                               before --launch.
 #
 #   cdd-worktree-gc [--force]
 #                           Reap the artifacts of FINISHED tasks: the local
@@ -495,24 +508,79 @@ cdd-worktree-default-branch() {
   fi
 }
 
+# cdd-worktree-launch-opts <prog> <optional> <arg>...: parse a worktree command's branch
+# and launch flags (--no-launch | --launch [<cmd>]) into the caller's locals, by dynamic
+# scoping as cdd-worktree-adapter does: branch, help, no_launch, and the launcher array the
+# caller pre-sets to its default (empty launches nothing). <optional> is 1 when --launch
+# may come without a command, which then means claude. Returns 0, or 2 after one stderr
+# line on a usage error.
+cdd-worktree-launch-opts() {
+  local prog="$1" optional="$2" launch_flag=0
+  shift 2
+  while (( $# )); do
+    case "$1" in
+      -h|--help) help=1 ;;
+      --no-launch) no_launch=1; launcher=() ;;
+      --launch)
+        launch_flag=1
+        if [[ -n "${2:-}" && "$2" != -* ]]; then
+          read -r -a launcher <<<"$2"
+          shift
+        elif (( optional )); then
+          launcher=(claude)
+        else
+          launcher=()
+        fi
+        if (( ! ${#launcher[@]} )); then
+          echo "$prog: --launch needs a command." >&2
+          return 2
+        fi ;;
+      # An option-shaped argument is never a branch name. Without this guard
+      # `cdd-worktree --help` once took "--help" AS the branch and cut a branch and a
+      # worktree called that; the state helper force-pushed refs/cdd/--help to origin.
+      -*) echo "$prog: '$1' looks like an option, not a branch name." >&2; return 2 ;;
+      *)
+        if [[ -n "$branch" ]]; then
+          echo "$prog: one branch only (got '$branch' and '$1')." >&2
+          return 2
+        fi
+        branch="$1" ;;
+    esac
+    shift
+  done
+  if (( no_launch && launch_flag )); then
+    echo "$prog: --no-launch and --launch are mutually exclusive." >&2
+    return 2
+  fi
+  return 0
+}
+
+# cdd-worktree-launcher-check <prog>: return 4, after one stderr line, when the caller's
+# launcher is not there: claude through cdd-require, any other command's first word by
+# `command -v` (a function counts). Callers run it after their usage check and before any
+# branch or worktree exists (process doc §2.18).
+cdd-worktree-launcher-check() {
+  if [[ "${launcher[0]:-}" == claude ]]; then
+    cdd-require "$1" claude || return 4
+  elif (( ${#launcher[@]} )) && ! command -v "${launcher[0]}" >/dev/null 2>&1; then  # posture: required
+    echo "$1: launch command '${launcher[0]}' not found." >&2
+    return 4
+  fi
+}
+
 cdd-worktree() {
   if cdd-worktree-reload; then cdd-worktree "$@"; return; fi
-  local branch="$1"
-  if [[ -z "$branch" ]]; then
-    echo "usage: cdd-worktree <branch>" >&2
+  local branch="" help=0 no_launch=0 next=""
+  local -a launcher=(claude)
+  cdd-worktree-launch-opts cdd-worktree 0 "$@" || return
+  if (( help )) || [[ -z "$branch" ]]; then
+    echo "usage: cdd-worktree <branch> [--no-launch | --launch <cmd>]" >&2
+    (( help )) && return 0
     return 1
   fi
-  # An option-shaped argument is never a branch name, and these commands take the branch
-  # positionally with no flags in front of it. Without this guard `cdd-worktree --help`
-  # took "--help" AS the branch and went on to cut a branch and a worktree called that;
-  # the sibling state helper did the same and force-pushed refs/cdd/--help to origin.
-  case "$branch" in
-    -h|--help) echo "usage: cdd-worktree <branch>" >&2; return 0 ;;
-    -*) echo "cdd-worktree: '$branch' looks like an option, not a branch name." >&2; return 2 ;;
-  esac
-  # Required tools (process doc §2.18), before any branch or worktree exists: a missing
-  # `claude` would otherwise surface only at the launch, after both were created.
-  cdd-require cdd-worktree git jq claude || return 4
+  # Required tools (process doc §2.18), before any branch or worktree exists.
+  cdd-worktree-launcher-check cdd-worktree || return 4
+  cdd-require cdd-worktree git jq || return 4
 
   # The sibling worktree name is derived from $PWD; run from a feature worktree
   # this would nest names, so insist on the main worktree. git-dir == git-common-dir
@@ -570,7 +638,8 @@ cdd-worktree() {
 
   # Capability probe, not a version check (§2.8): ask the worktree whether this
   # project has the plan/implement split. No marker to go stale.
-  local -a launch=("/cdd-plan")
+  local -a launch
+  next="/cdd-plan"
   if [[ -f .claude/commands/cdd-plan.md ]]; then
     # Reverse skew the probe cannot see: an installed cdd-state predating the split
     # would reject `set plan_written` and stall the task silently.
@@ -587,14 +656,24 @@ cdd-worktree() {
     if [[ -f "${handoff_dir}/${branch}.state.json" ]]; then
       lane="$(jq -r '.lane // empty' "${handoff_dir}/${branch}.state.json" 2>/dev/null)"
     fi
-    [[ "$lane" == "small" && -f .claude/commands/cdd-small-change.md ]] \
-      && launch=("/cdd-small-change")
+    if [[ "$lane" == "small" && -f .claude/commands/cdd-small-change.md ]]; then
+      next="/cdd-small-change"
+    fi
+    launch=("$next")
   else
     # TRANSITIONAL(#181): pre-split flow, whose checkpoint was plan mode; needs
-    # `## Implementation prompt`.
+    # `## Implementation prompt`. Not a single next command, so --no-launch prints none.
     launch=(--permission-mode plan "Read ${handoff} and follow the Implementation prompt.")
+    next=""
   fi
-  claude "${launch[@]}"
+  if (( no_launch )); then
+    printf 'worktree: %s\nnext:%s\n' "$PWD" "${next:+ $next}"
+    return 0
+  fi
+  # The launcher's name must stay shadowable (a variable-expanded name, never `command`,
+  # `env` or an absolute path): cdd-dash wraps claude in a shell function. Pinned by
+  # scripts/worktree-launch-assert.sh.
+  "${launcher[@]}" "${launch[@]}"
 }
 
 # cdd-worktree-unsafe <worktree> — return 1, saying why, when removing the worktree
@@ -1245,12 +1324,15 @@ cdd-worktree-materialize-ref() {
 # the code host, not the handoff, so its absence is still fine.
 cdd-worktree-resume() {
   if cdd-worktree-reload; then cdd-worktree-resume "$@"; return; fi
-  local branch="${1:-}"
-  # No argument is the discovery mode, so only option-shaped input is rejected here.
-  case "$branch" in
-    -h|--help) echo "usage: cdd-worktree-resume [<branch>]" >&2; return 0 ;;
-    -?*) echo "cdd-worktree-resume: '$branch' looks like an option, not a branch name." >&2; return 2 ;;
-  esac
+  # No branch is the discovery mode; resume launches nothing unless --launch says so.
+  local branch="" help=0 no_launch=0 next=""
+  local -a launcher=()
+  cdd-worktree-launch-opts cdd-worktree-resume 1 "$@" || return
+  if (( help )); then
+    echo "usage: cdd-worktree-resume [<branch>] [--no-launch | --launch [<cmd>]]" >&2
+    return 0
+  fi
+  cdd-worktree-launcher-check cdd-worktree-resume || return 4
   cdd-require cdd-worktree-resume git jq || return 4
 
   # A broken code-host adapter stops the resume before anything is fetched or created.
@@ -1393,10 +1475,17 @@ cdd-worktree-resume() {
   # off-ramp into /cdd-plan is at `plan_written` and falls through correctly.
   if [[ "$lane" == "small" && "$stage" == "scoped" && -f .claude/commands/cdd-small-change.md ]]; then
     echo "Next: start Claude Code here and run /cdd-small-change (this task is on the small-change lane)."
+    next="/cdd-small-change"
   elif [[ "$stage" == "plan_written" ]]; then
     echo "Next: start Claude Code here and run /cdd-implement (the plan is approved and on disk)."
+    next="/cdd-implement"
   else
     echo "Next: start Claude Code here and run /cdd-process-pr, /cdd-merge-base, or /cdd-pre-pr."
+  fi
+  if (( no_launch )); then
+    printf 'worktree: %s\nnext:%s\n' "$PWD" "${next:+ $next}"
+  elif (( ${#launcher[@]} )); then
+    "${launcher[@]}" ${next:+"$next"}
   fi
 }
 
@@ -1719,7 +1808,7 @@ SHIM
     for proj in "$old"/*/; do
       name="$(basename "$proj")"
       [[ -e "$HOME/.cdd/handoffs/$name" ]] && continue
-      cp -r "$proj" "$HOME/.cdd/handoffs/$name" && migrated=1
+      cp -R "$proj" "$HOME/.cdd/handoffs/$name" && migrated=1
     done
     shopt -u nullglob
     if (( migrated )); then
