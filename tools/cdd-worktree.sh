@@ -633,7 +633,7 @@ cdd-worktree() {
 
   # Capability probe, not a version check (§2.8): ask the worktree whether this
   # project has the plan/implement split. No marker to go stale.
-  local -a launch=("/cdd-plan")
+  local -a launch
   next="/cdd-plan"
   if [[ -f .claude/commands/cdd-plan.md ]]; then
     # Reverse skew the probe cannot see: an installed cdd-state predating the split
@@ -652,9 +652,9 @@ cdd-worktree() {
       lane="$(jq -r '.lane // empty' "${handoff_dir}/${branch}.state.json" 2>/dev/null)"
     fi
     if [[ "$lane" == "small" && -f .claude/commands/cdd-small-change.md ]]; then
-      launch=("/cdd-small-change")
       next="/cdd-small-change"
     fi
+    launch=("$next")
   else
     # TRANSITIONAL(#181): pre-split flow, whose checkpoint was plan mode; needs
     # `## Implementation prompt`. Not a single next command, so --no-launch prints none.
