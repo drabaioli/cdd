@@ -40,7 +40,7 @@ trap 'rm -rf "$TMP"' EXIT
   --path "$TMP/render" >/dev/null
 
 whitelisted() {
-  grep -v '^[[:space:]]*#' "$WHITELIST" | grep -v '^[[:space:]]*$' | grep -qxF "$1"
+  grep -qxF "$1" < <(grep -v '^[[:space:]]*#' "$WHITELIST" | grep -v '^[[:space:]]*$')
 }
 
 fail=0

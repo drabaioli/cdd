@@ -69,7 +69,7 @@ pass "${#slugs[@]} gates listed, each with a matching gate function"
 while IFS= read -r fn; do
   slug="${fn#gate_}"
   slug="${slug//_/-}"
-  printf '%s\n' "${slugs[@]}" | grep -qxF -- "$slug" \
+  grep -qxF -- "$slug" < <(printf '%s\n' "${slugs[@]}") \
     || fail "orphan function ${fn}() in $RUNNER: '$slug' is not in the gate registry"
 done < <(grep -oE '^gate_[a-z_]+\(\)' "$RUNNER" | sed 's/()$//')
 pass "no orphan gate functions"

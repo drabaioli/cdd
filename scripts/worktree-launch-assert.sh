@@ -399,7 +399,7 @@ prep_task feat_shadow
   export HOME="$HOME_DIR" PATH="$WORK/bin:$PATH"
   # shellcheck source=/dev/null
   source "$HELPER_WT"
-  # shellcheck disable=SC2317  # invoked indirectly, by cdd-worktree's launch
+  # shellcheck disable=SC2317,SC2329  # invoked indirectly, by cdd-worktree's launch
   claude() { echo "shadow $*" >> "$CLAUDE_STUB_LOG"; }
   cdd-worktree feat_shadow
 ) >/dev/null 2>&1 || fail "cdd-worktree feat_shadow failed"

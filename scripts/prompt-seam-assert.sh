@@ -142,7 +142,7 @@ pass "${#slugs[@]} checks listed, each with a matching check function"
 while IFS= read -r fn; do
   slug="${fn#check_}"
   slug="${slug//_/-}"
-  printf '%s\n' "${slugs[@]}" | grep -qxF -- "$slug" \
+  grep -qxF -- "$slug" < <(printf '%s\n' "${slugs[@]}") \
     || fail "orphan function ${fn}() in $CHECKER: '$slug' is not in the check registry"
 done < <(grep -oE '^check_[a-z_]+\(\)' "$CHECKER" | sed 's/()$//')
 pass "no orphan check functions"

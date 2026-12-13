@@ -107,7 +107,7 @@ for b in "$MERGED" "$SCOPED"; do
   printf '# Task: %s\n\nbody\n' "$b" > "$DIR/$b.md"
   printf '# Plan: %s\n\n## Summary\n- body\n' "$b" > "$DIR/$b.plan.md"
   run_state seed "$b" >/dev/null 2>&1 || fail "cdd-state seed failed for $b"
-  git -C "$WORK/machine" ls-remote origin "refs/cdd/$b" | grep -q "refs/cdd/$b" \
+  grep -q "refs/cdd/$b" < <(git -C "$WORK/machine" ls-remote origin "refs/cdd/$b") \
     || fail "seed did not push refs/cdd/$b"
 done
 pass "seeded two tasks (handoff + plan + state + refs/cdd/*) on the machine"
@@ -167,7 +167,7 @@ for flag in "" --force; do
   grep -q '^reap ' <<<"$out" && fail "gc ${flag:-dry-run} with no adapter reaped a task. Output:\n$out"
   [[ -f "$DIR/$MERGED.md" && -f "$DIR/$MERGED.state.json" && -f "$DIR/$MERGED.plan.md" ]] \
     || fail "gc ${flag:-dry-run} with no adapter deleted local files"
-  git -C "$WORK/machine" ls-remote origin "refs/cdd/$MERGED" | grep -q "refs/cdd/$MERGED" \
+  grep -q "refs/cdd/$MERGED" < <(git -C "$WORK/machine" ls-remote origin "refs/cdd/$MERGED") \
     || fail "gc ${flag:-dry-run} with no adapter deleted the remote ref"
 done
 [[ ! -s "$GH_LOG" ]] || fail "gc with no adapter called gh: $(cat "$GH_LOG")"
@@ -185,7 +185,7 @@ grep -q "reap  $MERGED (MERGED): would remove .*plan" <<<"$out" \
   || fail "dry-run did not list the plan file among the merged task's artifacts. Output:\n$out"
 [[ -f "$DIR/$MERGED.md" && -f "$DIR/$MERGED.state.json" && -f "$DIR/$MERGED.plan.md" ]] \
   || fail "dry-run must not delete local files"
-git -C "$WORK/machine" ls-remote origin "refs/cdd/$MERGED" | grep -q "refs/cdd/$MERGED" \
+grep -q "refs/cdd/$MERGED" < <(git -C "$WORK/machine" ls-remote origin "refs/cdd/$MERGED") \
   || fail "dry-run must not delete the remote ref"
 pass "dry-run reports the merged task, keeps the scoped one, deletes nothing"
 
@@ -193,11 +193,11 @@ pass "dry-run reports the merged task, keeps the scoped one, deletes nothing"
 out="$(run_gc --force 2>&1)" || fail "gc --force exited non-zero"
 [[ ! -f "$DIR/$MERGED.md" && ! -f "$DIR/$MERGED.state.json" && ! -f "$DIR/$MERGED.plan.md" ]] \
   || fail "--force did not remove the merged task's local files"
-git -C "$WORK/machine" ls-remote origin "refs/cdd/$MERGED" | grep -q "refs/cdd/$MERGED" \
+grep -q "refs/cdd/$MERGED" < <(git -C "$WORK/machine" ls-remote origin "refs/cdd/$MERGED") \
   && fail "--force did not delete the merged task's remote ref"
 [[ -f "$DIR/$SCOPED.md" && -f "$DIR/$SCOPED.state.json" && -f "$DIR/$SCOPED.plan.md" ]] \
   || fail "--force must not touch the scoped task's local files"
-git -C "$WORK/machine" ls-remote origin "refs/cdd/$SCOPED" | grep -q "refs/cdd/$SCOPED" \
+grep -q "refs/cdd/$SCOPED" < <(git -C "$WORK/machine" ls-remote origin "refs/cdd/$SCOPED") \
   || fail "--force must not delete the scoped task's remote ref"
 pass "--force reaps the merged task (handoff + plan + state + ref), leaves the scoped task intact"
 

@@ -1808,7 +1808,7 @@ SHIM
     for proj in "$old"/*/; do
       name="$(basename "$proj")"
       [[ -e "$HOME/.cdd/handoffs/$name" ]] && continue
-      cp -r "$proj" "$HOME/.cdd/handoffs/$name" && migrated=1
+      cp -R "$proj" "$HOME/.cdd/handoffs/$name" && migrated=1
     done
     shopt -u nullglob
     if (( migrated )); then

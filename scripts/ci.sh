@@ -395,7 +395,7 @@ registry_slugs() {
 }
 
 registry_has() {  # registry_has <slug>
-  registry_slugs | grep -qxF -- "$1"
+  grep -qxF -- "$1" < <(registry_slugs)
 }
 
 registry_needs() {  # registry_needs <slug> -> the required command, or empty
