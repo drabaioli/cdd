@@ -29,6 +29,8 @@
 doc/knowledge_base/project-overview.md
 # The check runner /cdd-bootstrap writes into a downstream project; this repo's is scripts/ci.sh.
 scripts/check.sh
+# Kept by /cdd-bootstrap in a downstream project when the user says yes; absent here.
+doc/knowledge_base/founding-document.md
 
 # The ADR filename *pattern* the process doc states (doc/architecture/adr/NNNN-short-title.md),
 # not a file. NNNN is a placeholder the check's own placeholder filter cannot see, since it
