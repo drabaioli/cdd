@@ -17,7 +17,7 @@
   toolchain and the tracker and code host are always asked, since a description rarely settles
   them. Every checkpoint and every later step stays as it was.
 - Degrade, never fail: a missing, unreadable or binary file gets one line and the full interview.
-  Whether the file is a project description is judged by reading it, not by its name or extension.
+  Any text document is accepted, whatever its name or extension.
 - At the step-1 checkpoint the command asks whether to keep the document as the founding document,
   **default no**, suggesting yes only when it records reasoning (why this shape, alternatives
   weighed). On a yes, the scaffold commit carries a byte-for-byte copy at
