@@ -581,11 +581,12 @@ cdd-worktree-features() {
 # missing ones and the update command when the project needs a feature this install
 # lacks; silent otherwise, and when the file is absent. Never blocks (ADR 0044).
 cdd-worktree-check-needs() {
-  local name missing=""
+  local name missing="" have
   [[ -f .claude/cdd-helper-needs ]] || return 0
+  have="$(cdd-worktree-features)"
   while IFS= read -r name || [[ -n "$name" ]]; do
     [[ -z "$name" || "$name" == \#* ]] && continue
-    cdd-worktree-features | grep -qxF -- "$name" || missing+="${missing:+, }$name"
+    grep -qxF -- "$name" <<<"$have" || missing+="${missing:+, }$name"
   done < .claude/cdd-helper-needs
   [[ -z "$missing" ]] \
     || echo "cdd: this project needs helper features your install lacks ($missing); update: bash ~/.cdd/tools/cdd-worktree.sh update, or pull your CDD checkout" >&2

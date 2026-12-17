@@ -281,10 +281,10 @@ grep -qx -- "claude /cdd-plan" "$CLAUDE_STUB_LOG" \
   || fail "a missing helper feature must not stop the launch. Log: $(cat "$CLAUDE_STUB_LOG")"
 [[ "$(grep -c "helper features" <<<"$err")" -eq 1 ]] \
   || fail "expected exactly one handshake line. stderr: $err"
-{ grep -F "helper features" <<<"$err" | grep -qF "zz-future-feature" \
-  && grep -F "helper features" <<<"$err" | grep -qF "cdd-worktree.sh update"; } \
+line="$(grep -F "helper features" <<<"$err")"
+{ grep -qF "zz-future-feature" <<<"$line" && grep -qF "cdd-worktree.sh update" <<<"$line"; } \
   || fail "the handshake line must name the missing feature and the update command. stderr: $err"
-grep -F "helper features" <<<"$err" | grep -qF "plan-split" \
+grep -qF "plan-split" <<<"$line" \
   && fail "the handshake line must name only the missing features. stderr: $err"
 pass "handshake: a helper older than the project prints one line naming update, launch proceeds"
 
