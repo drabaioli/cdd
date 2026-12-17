@@ -1,0 +1,3 @@
+# CDD helper features this project's commands need, one per line. Shipped by CDD and
+# updated by /cdd-retrofit; cdd-worktree warns when your installed helper lacks one.
+plan-split

@@ -1,4 +1,4 @@
-What `/cdd-pre-pr` adds in this repo: how to read a failure of the two gates that need judgement, which parts of `CLAUDE.md` the template's must match, a one-sided change to the process doc or the template, and where a general workflow improvement goes when the project is CDD itself.
+What `/cdd-pre-pr` adds in this repo: how to read a failure of the two gates that need judgement, which parts of `CLAUDE.md` the template's must match, a one-sided change to the process doc or the template, where a general workflow improvement goes when the project is CDD itself, and the `Rollout:` line a boundary-crossing PR carries.
 
 ## Build & QA
 
@@ -36,3 +36,11 @@ git diff "$BASE_BRANCH"...HEAD | grep '^+' | grep -o 'TRANSITIONAL(#[0-9]*)' | s
 ## Workflow improvement check (conditional)
 
 This repo *is* CDD, so the "general enough that any CDD project would want it" route has no upstream to reach: a general improvement discovered here is a normal roadmap item (or an issue on this repo) plus the matching process-doc and template change.
+
+## Open PR (optional)
+
+If the branch adds a name to `template/.claude/cdd-helper-needs`, or changes what an outside consumer (cdd-dash) reads from CDD's files, add to the PR opener's brief that the body must carry a `Rollout:` line giving the upgrade order, e.g. `Rollout: cdd-dash first, then the helpers (merge), then projects at their next /cdd-retrofit` (ADR 0044). This prints the needs-file change, if any:
+
+```bash
+git diff "$BASE_BRANCH"...HEAD -- template/.claude/cdd-helper-needs
+```

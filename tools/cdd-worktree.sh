@@ -568,6 +568,30 @@ cdd-worktree-launcher-check() {
   fi
 }
 
+# cdd-worktree-features: the helper features this install has, one name per line. A
+# name covers the whole install: both helpers and the adapter library ship and install
+# together (ADR 0014). Add a name when a template change starts relying on a helper
+# verb, stage or behaviour an older install lacks; never rename or remove one (ADR 0044).
+cdd-worktree-features() {
+  printf '%s\n' plan-split
+}
+
+# cdd-worktree-check-needs: compare the features the current worktree's project needs
+# (.claude/cdd-helper-needs) with cdd-worktree-features. One stderr line naming the
+# missing ones and the update command when the project needs a feature this install
+# lacks; silent otherwise, and when the file is absent. Never blocks (ADR 0044).
+cdd-worktree-check-needs() {
+  local name missing=""
+  [[ -f .claude/cdd-helper-needs ]] || return 0
+  while IFS= read -r name || [[ -n "$name" ]]; do
+    [[ -z "$name" || "$name" == \#* ]] && continue
+    cdd-worktree-features | grep -qxF -- "$name" || missing+="${missing:+, }$name"
+  done < .claude/cdd-helper-needs
+  [[ -z "$missing" ]] \
+    || echo "cdd: this project needs helper features your install lacks ($missing); update: bash ~/.cdd/tools/cdd-worktree.sh update, or pull your CDD checkout" >&2
+  return 0
+}
+
 cdd-worktree() {
   if cdd-worktree-reload; then cdd-worktree "$@"; return; fi
   local branch="" help=0 no_launch=0 next=""
@@ -635,18 +659,13 @@ cdd-worktree() {
   [[ -n "$start_point" ]] && start=("$start_point")
   git worktree add -b "$branch" "$worktree_path" "${start[@]}" || return 1
   cd "$worktree_path" || return 1
+  cdd-worktree-check-needs
 
   # Capability probe, not a version check (§2.8): ask the worktree whether this
   # project has the plan/implement split. No marker to go stale.
   local -a launch
   next="/cdd-plan"
   if [[ -f .claude/commands/cdd-plan.md ]]; then
-    # Reverse skew the probe cannot see: an installed cdd-state predating the split
-    # would reject `set plan_written` and stall the task silently.
-    if ! cdd-state stages 2>/dev/null | grep -qx plan_written; then
-      echo "This project uses the plan/implement split, but your cdd-state helper is" >&2
-      echo "missing or predates it. Update: bash ~/.cdd/tools/cdd-worktree.sh update (or re-run install from your CDD checkout)" >&2
-    fi
     # Lane routing (§2.13): a task the human declared small at scoping replaces
     # plan+implement with the single /cdd-small-change session. Every miss — no
     # record, no marker, a project that ships no such command — leaves the
@@ -1448,6 +1467,7 @@ cdd-worktree-resume() {
     git worktree add --track -b "$branch" "$worktree_path" "origin/$branch" || return 1
   fi
   cd "$worktree_path" || return 1
+  cdd-worktree-check-needs
 
   echo
   echo "Resumed worktree for '$branch' on origin/$branch (now in $worktree_path)."

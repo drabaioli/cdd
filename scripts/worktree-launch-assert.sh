@@ -21,9 +21,12 @@
 #     a worktree carrying .claude/commands/cdd-plan.md is launched on /cdd-plan as an
 #     ordinary session (NOT in plan mode — the checkpoint is /cdd-plan's own approval
 #     ask); one without it gets the pre-split prose prompt, in plan mode as before,
-#     naming the handoff (that case is TRANSITIONAL(#181)). Plus the reverse
-#     skew — a retrofitted project against a cdd-state that predates `plan_written`
-#     prints one warning line and still launches
+#     naming the handoff (that case is TRANSITIONAL(#181))
+#   - the helper feature handshake (ADR 0044): a project whose .claude/cdd-helper-needs
+#     names a feature the helper lacks gets exactly one stderr line naming `update` and
+#     still launches (--no-launch stdout unchanged); a helper listing more, equal
+#     lists, and no file print nothing; every name the template ships is one the
+#     helper lists
 #   - the small-change lane's routing marker: `cdd-state lane <branch> small` records
 #     it (and `standard` records null), `cdd-worktree` launches /cdd-small-change only
 #     when the marker AND the command file are both present, and every miss — no
@@ -89,18 +92,11 @@ exit 0
 EOF
 chmod +x "$WORK/bin/claude"
 
-# Stub `cdd-state` on PATH so the first-prompt probe's skew check has a ground truth
-# to read. cdd-worktree's subshell sources only the worktree helper, so `cdd-state`
-# there resolves through PATH to this stub; run_state below sources the real helper,
-# whose function shadows it. CDD_STUB_STATE_MODE picks which fleet we are standing in.
+# Stub `cdd-state` on PATH as an older helper (case 9d): it knows no subcommand used
+# here, so it prints usage and fails. run_state below sources the real helper, whose
+# function shadows it.
 cat > "$WORK/bin/cdd-state" <<'EOF'
 #!/usr/bin/env bash
-if [[ "${1:-}" == "stages" && "${CDD_STUB_STATE_MODE:-new}" == "new" ]]; then
-  printf '%s\n' scoped plan_written implementation_done merged \
-                checks_passed pr_open addressed
-  exit 0
-fi
-# An older cdd-state has no `stages` subcommand at all: it prints usage and fails.
 echo "usage: cdd-state {seed|set|get|install}" >&2
 exit 2
 EOF
@@ -255,22 +251,81 @@ err="$(run_worktree feat_split 2>&1 >/dev/null)" || fail "cdd-worktree feat_spli
 [[ -d "$WORK/${REPO_NAME}-feat_split" ]]   || fail "cdd-worktree did not create the feat_split worktree"
 grep -qx -- "claude /cdd-plan" "$CLAUDE_STUB_LOG"   || fail "a retrofitted project must be launched on /cdd-plan alone. Log: $(cat "$CLAUDE_STUB_LOG")"
 grep -qF -- "--permission-mode plan" "$CLAUDE_STUB_LOG"   && fail "the plan session must NOT be launched in plan mode. Log: $(cat "$CLAUDE_STUB_LOG")"
-grep -qF "predates it" <<<"$err"   && fail "no skew warning is due when cdd-state knows plan_written. stderr: $err"
-pass "first prompt: a retrofitted project is launched on /cdd-plan, no skew warning"
+grep -qF "helper features" <<<"$err"   && fail "a project with no .claude/cdd-helper-needs must get no handshake line. stderr: $err"
+pass "first prompt: a retrofitted project is launched on /cdd-plan; no needs file, no handshake line"
 
-# 8. Reverse skew: same retrofitted project, but a cdd-state that predates the split.
-#    The probe cannot cover this direction, so the helper prints exactly one warning
-#    line — a visible degradation instead of a silent one — and still launches.
+# 8. The helper feature handshake (ADR 0044): the project names the helper features
+#    its commands need in .claude/cdd-helper-needs; cdd-worktree compares them with the
+#    ones it lists. Each case commits a needs file on develop, then cuts a task from it.
+# set_needs <content>: commit .claude/cdd-helper-needs with <content> on develop.
+set_needs() {
+  (
+    cd "$WORK/machine"
+    printf '%s' "$1" > .claude/cdd-helper-needs
+    git add .claude/cdd-helper-needs
+    git commit -q -m "needs: update"
+    git push -q origin "$BASE_BRANCH"
+  )
+}
+HELPER_FEATURES="$(bash -c 'source "$1"; cdd-worktree-features' _ "$HELPER_WT")"
+[[ -n "$HELPER_FEATURES" ]] || fail "cdd-worktree-features listed nothing"
+
+# 8a. Helper older than the project: it needs a feature the helper lacks. Exactly one
+#     stderr line, naming the missing feature and the update command; the launch goes on.
+set_needs $'# a comment\nplan-split\nzz-future-feature\n'
 run_state seed feat_skew --base "$BASE_BRANCH" >/dev/null 2>&1 || fail "seed feat_skew failed"
-printf '# Task: feat_skew
-
-body
-' > "$DIR/feat_skew.md"
+printf '# Task: feat_skew\n\nbody\n' > "$DIR/feat_skew.md"
 : > "$CLAUDE_STUB_LOG"
-err="$(CDD_STUB_STATE_MODE=old run_worktree feat_skew 2>&1 >/dev/null)"   || fail "cdd-worktree feat_skew failed"
-grep -qx -- "claude /cdd-plan" "$CLAUDE_STUB_LOG"   || fail "skew must not stop the launch. Log: $(cat "$CLAUDE_STUB_LOG")"
-[[ "$(grep -c "plan/implement split" <<<"$err")" -eq 1 ]]   || fail "expected exactly one skew warning line. stderr: $err"
-pass "first prompt: an outdated cdd-state produces one visible skew warning, launch proceeds"
+err="$(run_worktree feat_skew 2>&1 >/dev/null)" || fail "cdd-worktree feat_skew failed"
+grep -qx -- "claude /cdd-plan" "$CLAUDE_STUB_LOG" \
+  || fail "a missing helper feature must not stop the launch. Log: $(cat "$CLAUDE_STUB_LOG")"
+[[ "$(grep -c "helper features" <<<"$err")" -eq 1 ]] \
+  || fail "expected exactly one handshake line. stderr: $err"
+{ grep -F "helper features" <<<"$err" | grep -qF "zz-future-feature" \
+  && grep -F "helper features" <<<"$err" | grep -qF "cdd-worktree.sh update"; } \
+  || fail "the handshake line must name the missing feature and the update command. stderr: $err"
+grep -F "helper features" <<<"$err" | grep -qF "plan-split" \
+  && fail "the handshake line must name only the missing features. stderr: $err"
+pass "handshake: a helper older than the project prints one line naming update, launch proceeds"
+
+# 8b. Same, with --no-launch: the line goes to stderr, stdout keeps its two fixed lines.
+run_state seed feat_skew_nl --base "$BASE_BRANCH" >/dev/null 2>&1 || fail "seed feat_skew_nl failed"
+printf '# Task: feat_skew_nl\n\nbody\n' > "$DIR/feat_skew_nl.md"
+sk_out="$(run_worktree feat_skew_nl --no-launch 2>/dev/null)" || fail "cdd-worktree feat_skew_nl --no-launch failed"
+grep -qF "helper features" <<<"$sk_out" && fail "the handshake line must go to stderr, not stdout. stdout: $sk_out"
+[[ "$(tail -n 2 <<<"$sk_out")" == "worktree: $WORK/${REPO_NAME}-feat_skew_nl"$'\n'"next: /cdd-plan" ]] \
+  || fail "--no-launch stdout must still end with the worktree and next lines; got: $sk_out"
+pass "handshake: --no-launch stdout is unchanged by the line"
+
+# 8c. Helper newer than the project: the project needs nothing the helper lacks (the
+#     file names no feature), while the helper lists more. Silent.
+set_needs $'# no features needed yet\n'
+launch_err() {  # launch_err <branch>: seed, launch, print stderr, assert /cdd-plan.
+  run_state seed "$1" --base "$BASE_BRANCH" >/dev/null 2>&1 || fail "seed $1 failed"
+  printf '# Task: %s\n\nbody\n' "$1" > "$DIR/$1.md"
+  : > "$CLAUDE_STUB_LOG"
+  { run_worktree "$1" >/dev/null; } 2>&1 || fail "cdd-worktree $1 failed"
+  grep -qx -- "claude /cdd-plan" "$CLAUDE_STUB_LOG" || fail "$1: expected a launch on /cdd-plan"
+}
+err="$(launch_err feat_needs_newer)"
+grep -qF "helper features" <<<"$err" && fail "a helper listing more than the project needs must be silent. stderr: $err"
+pass "handshake: a helper newer than the project is silent"
+
+# 8d. Equal: the file lists exactly the helper's names. Silent. Left on develop, so the
+#     later cases also run against a matching needs file.
+set_needs "$HELPER_FEATURES"$'\n'
+err="$(launch_err feat_needs_equal)"
+grep -qF "helper features" <<<"$err" && fail "matching lists must be silent. stderr: $err"
+pass "handshake: matching lists are silent"
+
+# 8e. Every feature the template's needs file names is one the helper lists: a template
+#     that relies on a name no helper has would warn on every machine.
+while IFS= read -r name; do
+  [[ -z "$name" || "$name" == \#* ]] && continue
+  grep -qxF -- "$name" <<<"$HELPER_FEATURES" \
+    || fail "template/.claude/cdd-helper-needs names '$name', which cdd-worktree-features does not list"
+done < "$REPO_ROOT/template/.claude/cdd-helper-needs"
+pass "handshake: every feature the template needs is one the helper lists"
 
 # 9. The small-change lane's routing marker: recorded by cdd-state, read by
 #    cdd-worktree to pick the launch prompt — the same record-then-launch seam as the
@@ -336,7 +391,7 @@ pass "lane routing: no marker is the standard lane, exactly as before"
 # 9d. Skew: a cdd-state predating the lane rejects `lane` as an unknown subcommand —
 #     the reason it is a subcommand and not a `seed` flag. The failure must stay
 #     isolated to that one call, leaving a record 9b has already shown routes to
-#     /cdd-plan. The PATH stub is that older helper (it fails everything but `stages`).
+#     /cdd-plan. The PATH stub is that older helper (it fails everything).
 run_state seed feat_oldstate --base "$BASE_BRANCH" >/dev/null 2>&1 || fail "seed feat_oldstate failed"
 (
   # shellcheck disable=SC2030,SC2031  # per-subshell HOME/PATH isolation is intended

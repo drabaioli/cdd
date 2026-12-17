@@ -9,6 +9,8 @@
 /cdd-state
 # Baseline marker file path (.claude/cdd-baseline), not a command.
 /cdd-baseline
+# Helper-features file path (.claude/cdd-helper-needs, ADR 0044), not a command.
+/cdd-helper-needs
 # Subagent definition path (.claude/agents/cdd-researcher.md), not a command.
 /cdd-researcher
 # Hook path (.claude/hooks/cdd-test-guard.sh), not a command.

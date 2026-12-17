@@ -86,7 +86,7 @@
 #   cdd-state stages               Print the lifecycle enum, least -> most advanced,
 #                                      one stage per line. Read-only, needs no record
 #                                      and no jq; it is the capability probe an older
-#                                      helper fails (see cdd-worktree's skew check).
+#                                      helper fails (see /cdd-retrofit's helper probe).
 #
 # `dir` on a session entry is the worktree root the session ran in (from
 # `git rev-parse --show-toplevel`): the natural `cd` target for `claude --resume`.
@@ -332,7 +332,7 @@ cdd-state-push-ref() {
 cdd-state() {
   if cdd-state-reload; then cdd-state "$@"; return; fi
   # `stages` is a pure read of the lifecycle enum — no record, no jq. It is answered
-  # BEFORE the jq check below so that a capability probe (cdd-worktree's skew check,
+  # BEFORE the jq check below so that a capability probe (/cdd-retrofit's helper probe,
   # §2.8) reads the real answer on a host without jq instead of an empty one.
   # `install` runs its own full required-tools check, and help needs no tool, so both are
   # dispatched before the jq check too.
