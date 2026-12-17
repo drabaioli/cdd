@@ -16,6 +16,7 @@ After bootstrap, the new project directory contains:
 │   └── code-host                             # where code review lives (same)
 ├── .claude/
 │   ├── cdd-baseline                          # CDD repo commit the template was rendered from
+│   ├── cdd-helper-needs                      # helper features this project's commands need; cdd-worktree warns when the install lacks one
 │   ├── settings.json                         # auto-allows sessions to read the handoff, write the plan file, run cdd-state, run read-only shell commands and search the web; pre-approves fetches by the researcher only; runs the test guard on edits and the subagent shell guard on shell commands; denies reads of common secret files
 │   ├── agents/
 │   │   ├── cdd-researcher.md                     # web-only researcher subagent, spawned by /cdd-plan
