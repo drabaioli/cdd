@@ -39,5 +39,6 @@
 
 - The badge's URL appears in CDD's `README.md`, the template roadmap and this record; the retrofit
   command matches only its `img.shields.io/badge/Built%20with-CDD` prefix.
-- The template roadmap's README task is worded to stay under the 200-character roadmap line cap
-  once folded as a checkbox; lengthening it breaks the `roadmap-length` gate.
+- The template roadmap's README task is worded to stay within the 200-character roadmap item cap
+  (process doc §2.2) once `/cdd-bootstrap` folds it in as a checkbox; no gate checks the
+  suggestion list itself, so lengthening it is caught only downstream.
