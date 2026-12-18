@@ -19,6 +19,7 @@ Changes flow process-first, template-second. A PR that touches the process doc b
 │   ├── code-host, tracker                    # adapter bindings: relative symlinks to tools/adapters/*/github.sh
 │   └── extensions/                           # this repo's command extensions (cdd-pre-pr.md, cdd-process-pr.md)
 ├── .claude/
+│   ├── cdd-helper-needs                      # helper features this repo's commands need (identical to the template's)
 │   ├── commands/                             # this repo's slash commands
 │   ├── agents/                               # this repo's subagent definitions (cdd-researcher, spawned by /cdd-plan; cdd-pr-opener and cdd-reviewer, spawned by /cdd-pre-pr)
 │   ├── hooks/                                # cdd-test-guard.sh and cdd-pr-opener-guard.sh (identical to the template's), wired in settings.json

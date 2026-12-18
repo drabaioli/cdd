@@ -20,7 +20,7 @@
 #   - a bare `cdd-state` prints usage and exits 2, installing nothing (an install is
 #     only ever the explicit `install` verb)
 #   - `cdd-state stages` answers with no jq on PATH: it is the capability probe
-#     cdd-worktree's skew check reads, so it must sit BEFORE cdd-state's jq check
+#     /cdd-retrofit's helper check reads, so it must sit BEFORE cdd-state's jq check
 #   - a missing required tool stops (process doc §2.18): any other cdd-state verb with
 #     no jq exits 4 naming jq; both installs and the bootstrap script, with no claude or
 #     no jq on PATH, exit 4 naming the tool and write nothing
@@ -372,8 +372,8 @@ else
 fi
 
 # `stages` must answer BEFORE cdd-state's jq check: behind it, a jq-less host reports an
-# empty enum, cdd-worktree's skew check fires on a current helper, and every run there
-# warns wrongly. worktree-launch-assert.sh stubs cdd-state, so only this — the real helper on
+# empty enum, and /cdd-retrofit's probe wrongly skips the task record on a current
+# helper. worktree-launch-assert.sh stubs cdd-state, so only this — the real helper on
 # a jq-less PATH — pins the ordering. The PATH carries the shims plus bash and nothing
 # else; anything richer (/usr/bin) puts jq back and the case proves nothing.
 JQLESS_BIN="$FAKE_HOME/jqless-bin"
