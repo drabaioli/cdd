@@ -31,7 +31,8 @@
 4. **§2.8 reconciled.** A probe still decides behaviour; the handshake only warns, in the
    direction a probe cannot see, and compares feature names, never a version.
 5. **Adding a feature.** The name goes into the helper first (the same PR or an earlier one), then
-   into the template's needs file. A name is never renamed or removed. A test holds every
+   into the template's needs file. A name is never renamed, nor removed from the helper; it is
+   dropped from the template's needs file once no command relies on it. A test holds every
    template name to the helper's list.
 6. **The existing one-offs.** `cdd-worktree`'s `plan_written` warning is removed; it is the first
    name, `plan-split`. `cdd-state`'s "update" hint on a refused call stays: it is the remedy at
