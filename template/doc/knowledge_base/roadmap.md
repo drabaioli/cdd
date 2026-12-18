@@ -56,7 +56,7 @@ Slot these into the phases above where they fit — usually spread across the ea
 - Add unit tests; add integration tests once there are module boundaries worth crossing.
 - Add mutation testing once the test suite is substantial.
 - Declare the test paths in the engineering-practices contract, so the test guard holds existing tests.
-- Write or refresh the README: what the project is, how to build and run it.
+- Write or refresh the README: what it is, how to build and run it, the `[![Built with CDD](https://img.shields.io/badge/Built%20with-CDD-2ea44f.svg)](https://github.com/drabaioli/cdd)` badge.
 - Pin or lock dependencies; document the toolchain versions.
 - Set up release / versioning conventions, if the project ships artifacts.
 

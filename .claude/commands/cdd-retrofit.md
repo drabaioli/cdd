@@ -85,8 +85,8 @@ Both modes write in this shape; sections 3 and 4 say which of their writes are b
 
 **Show the batch once, before any write.** One line per entry — the path and its kind:
 
-- install mode: `new`, `settings union`;
-- upgrade mode: `upgrade`, `new`, `new (filled: <fields>)`, `auto-merged`, `no-op: <why>`; for `CLAUDE.md`'s CDD sections (section 4.4), one line `sections: <heading> (<kind>), …`, each kind `upgrade`, `new` or `auto-merged`.
+- install mode: `new`, `settings union`, `badge`;
+- upgrade mode: `upgrade`, `new`, `new (filled: <fields>)`, `auto-merged`, `no-op: <why>`, `badge`; for `CLAUDE.md`'s CDD sections (section 4.4), one line `sections: <heading> (<kind>), …`, each kind `upgrade`, `new` or `auto-merged`.
 
 Group the `auto-merged` entries apart from the rest. A `no-op` entry writes nothing (section 4.4) but is still listed. Put any caveat on the line under its entry (the section 3.3 `WebFetch` line, for one). End with how many per-file questions follow.
 
@@ -160,6 +160,21 @@ Both modes run this after their commit (sections 3.4 / 4.7): the retrofit branch
   Write no lane marker. If the target's clone has task-ref sync on (`cdd.syncTaskRef`), both calls also push the handoff and the record to its `origin` as `refs/cdd/$BRANCH`; with no `origin`, or offline, the helper says so in its own line. With the sync off they push nothing. Either way nothing else changes.
 - **Check it landed:** `~/.cdd/handoffs/$REPO_NAME/$BRANCH.state.json` exists. If not (`cdd-state` exits 4 naming a missing required tool, for one), say so in one line and finish normally.
 
+## 2.9 The README badge
+
+Both modes add the Built with CDD badge to the target's README (process doc §7). Its line, from the CDD repo root (exactly one match expected):
+
+```bash
+grep -o '\[!\[Built with CDD\][^`]*' template/doc/knowledge_base/roadmap.md
+```
+
+The README is `README.md` at the root of `$WT`, matched case-insensitively (`find "$WT" -maxdepth 1 -iname readme.md`). The README is not a template file: section 4.4's sets do not include it. It classifies as:
+
+- **No Markdown README** (none, or only `README.rst`, `README`, …) → write nothing, create none; one line saying so (install mode: the roadmap's README task carries the badge).
+- **Already present** (`grep -qF 'img.shields.io/badge/Built%20with-CDD' <readme>`) → nothing, silently.
+- **Removed before** (`git -C "$WT" log -S 'img.shields.io/badge/Built%20with-CDD' --oneline -- <readme>` prints anything; skip this probe when `$WT` is not a git repo) → nothing; one line saying the project removed it.
+- **Otherwise** → batch entry `badge` (section 2.7): append the line after the last line of the README's badge row (a run of lines starting `[![` near the top); with no row, on its own line after the first `# ` heading, a blank line on each side; with no heading, at the top.
+
 ## 3. Install mode
 
 A files-only install of the template: no codebase survey, no generated architecture doc or roadmap — the template roadmap's pre-filled bootstrap phase covers those, and the project's first `/cdd-next-step` picks them up.
@@ -198,7 +213,7 @@ Walk every file in `$STAGE/render` and classify it (section 2.7), judging presen
 - **The project's check runner** (the one its `CLAUDE.md`, CI config or `Makefile` points at), if it lacks a `list` mode → per file, never batched: propose adding one — the gate names, one per line — and a way to run one gate by name if it lacks that too. Do not propose registering the practices gate here; the roadmap's bootstrap phase carries it.
 - Never delete or move existing files.
 
-Once every file is classified, apply section 2.7: show the batch, write it on approval, then walk the per-file queue.
+Once every file and the README badge (section 2.9) are classified, apply section 2.7: show the batch, write it on approval, then walk the per-file queue.
 
 ### 3.4 Finish
 
@@ -380,7 +395,7 @@ Exit 0 is a clean merge. Any other exit — a conflict, or a file that does not 
 - **Worked example — `scripts/install-deps.sh`.** Fill its project block with one `"command|apt package|brew package|manual hint"` entry per bound adapter's tool, from the bindings approved in section 2.6 (GitHub → `gh`; Jira or GitLab → `curl`), and per tool of the toolchain you detect in the target (`package.json` → `node`/`npm`, `pyproject.toml` or `requirements.txt` → `python3`, `Cargo.toml` → `cargo`, `go.mod` → `go`, `CMakeLists.txt` → `cmake`, a `Makefile` → `make`, …); `-` in a package column the manager does not offer. Remove the `<project tools …>` placeholder line and keep both markers. Never invent a package name: leave such a tool out and flag it in the summary. If the target already has its own installer (`script/bootstrap`, a `Brewfile`, a `Makefile` `deps` target, …), the file goes per file: propose either adding CDD's script beside it or folding CDD's required set (`git`, bash >= 4, `jq`, `claude`) into theirs; the user decides.
 - Anything left unreconciled after the approved edit still counts as residual and is carried into the section 5 summary flag.
 
-Batch rows are collected, not written. Once every file is classified, apply section 2.7: show the batch, write it on approval, then walk the per-file queue.
+Batch rows are collected, not written. Once every file and the README badge (section 2.9) are classified, apply section 2.7: show the batch, write it on approval, then walk the per-file queue.
 
 ### 4.5 Legacy-token sweep
 
@@ -437,6 +452,7 @@ Report, in both modes:
   Print the last list even when it is empty ("none"); section 4.7 also copies it into the commit body.
 - **Added — needs reconciliation** (upgrade mode): any added file that still contains residual `<...>` placeholders or provisional status markers after all approved edits, listed by path — a category apart from clean adds, as an action item the user must finish.
 - **Legacy migration** (upgrade mode, when section 4.5's table has rows): the sweep's outcome as its own category, apart from the file lists — *swept* (what was found, including the historical hits deliberately left alone) and *patched* (files brought back into agreement, listed).
+- **README badge**: added, already present, or skipped and why (section 2.9).
 - **Install-deps script**: whether `scripts/install-deps.sh` was added (or folded into the project's own installer), the tools its project block lists, and any left out for want of a package name.
 - **Capability bindings**: each `.cdd/<capability>` written (with its evidence), declined, or already present; each existing shim upgraded or left behind, and why; each "no adapter for this backend" line; any upgrade-mode "migrate into `.cdd/`" hunk and its outcome; for Jira, the env vars the user sets; and, if `~/.cdd/tools/adapters/<capability>/<backend>.sh` is missing on this machine, that the bound capability stops until `./tools/cdd-worktree.sh install` runs.
 - **Check runner**: whether a `list` mode was proposed and its outcome.
