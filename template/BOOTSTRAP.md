@@ -16,6 +16,7 @@ After bootstrap, the new project directory contains:
 │   └── code-host                             # where code review lives (same)
 ├── .claude/
 │   ├── cdd-baseline                          # CDD repo commit the template was rendered from
+│   ├── cdd-helper-needs                      # helper features this project's commands need; cdd-worktree warns when the install lacks one
 │   ├── settings.json                         # auto-allows sessions to read the handoff, write the plan file, run cdd-state, run read-only shell commands and search the web; pre-approves fetches by the researcher only; runs the test guard on edits and the subagent shell guard on shell commands; denies reads of common secret files
 │   ├── agents/
 │   │   ├── cdd-researcher.md                     # web-only researcher subagent, spawned by /cdd-plan
@@ -127,7 +128,7 @@ The script will:
 
    Both forms also install the adapter library, `~/.cdd/tools/adapters/`, that the project's `.cdd/` bindings run (re-run the install if you installed the helpers before this CDD version). Until the library is there, a bound capability stops with that command rather than falling back to `gh`.
 
-   **Keeping them current.** Installed from a CDD repo checkout, the helpers update themselves whenever that checkout's default branch is pulled, and open shells pick up the new code on their next command. Without a checkout, update the helpers and the adapter library on demand with `bash ~/.cdd/tools/cdd-worktree.sh update`. Nothing checks for updates in the background.
+   **Keeping them current.** Installed from a CDD repo checkout, the helpers update themselves whenever that checkout's default branch is pulled, and open shells pick up the new code on their next command. Without a checkout, update the helpers and the adapter library on demand with `bash ~/.cdd/tools/cdd-worktree.sh update`. Nothing checks for updates in the background, but when a project's commands need a helper feature your install lacks, `cdd-worktree` says so in one line naming the update command.
 
    **Syncing a task across machines (optional, private repos only).** `git config cdd.syncTaskRef true` in this clone (or with `--global`) makes every task-state write push the task's handoff, plan file and state record to `refs/cdd/<branch>` on `origin`, so `cdd-worktree-resume` on another machine picks them up. It is off by default: anyone who can read the remote can read the ref. Refs already pushed stay until their task is cleaned up; `git ls-remote origin 'refs/cdd/*'` lists them.
 

@@ -26,6 +26,9 @@
 #     bare `--launch` launches claude on the unique next command, or with no prompt
 #     when there is none (discovery mode included); `--launch <cmd>` runs <cmd> with
 #     the next command
+#   - the helper feature handshake (ADR 0044): a branch whose .claude/cdd-helper-needs
+#     names a feature the helper lacks resumes with exactly one stderr line naming
+#     `update`
 #
 # Usage: scripts/worktree-resume-assert.sh
 # Takes no arguments; it provisions and tears down its own temp tree. A stubbed
@@ -330,5 +333,26 @@ run_resume "$WORK/repoL" "" "$FEATURE_B" --launch "mylaunch --x" >/dev/null 2>&1
 [[ "$(cat "$CLAUDE_STUB_LOG")" == "mylaunch --x /cdd-small-change" ]] \
   || fail "--launch <cmd> must run <cmd> with the next command. Log: $(cat "$CLAUDE_STUB_LOG")"
 pass "launch control: --launch <cmd> runs <cmd> with the next command"
+
+# The handshake runs after resume enters the worktree: a branch whose needs file names a
+# feature this helper lacks gets one stderr line naming the update command, and resumes.
+(
+  cd "$WORK/seed"
+  git switch -q -c delta_needs "$DEFAULT_BRANCH"
+  mkdir -p .claude
+  printf 'plan-split\nzz-future-feature\n' > .claude/cdd-helper-needs
+  git add .claude/cdd-helper-needs
+  git commit -q -m "needs a future helper feature"
+  git push -q -u origin delta_needs
+)
+git clone -q "$WORK/origin.git" "$WORK/repoM"
+rc=0
+err="$(run_resume "$WORK/repoM" "" delta_needs 2>&1 >/dev/null)" || rc=$?
+[[ "$rc" -eq 0 && -d "$WORK/repoM-delta_needs" ]] || fail "resume with a missing helper feature must still succeed (exit $rc): $err"
+line="$(grep -F "helper features" <<<"$err")" || true
+[[ "$(grep -c "helper features" <<<"$err")" -eq 1 && "$line" == *zz-future-feature* \
+   && "$line" == *"cdd-worktree.sh update"* ]] \
+  || fail "expected exactly one handshake line naming zz-future-feature and update. stderr: $err"
+pass "handshake: resume prints one line for a feature the helper lacks, and resumes"
 
 echo "all worktree-resume smoke checks passed"

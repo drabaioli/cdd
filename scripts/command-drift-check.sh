@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Render-then-diff drift check between the CDD repo's own .claude/commands/,
-# .claude/agents/, .claude/hooks/ and .claude/settings.json and the template/.claude/ copies
-# it ships.
+# .claude/agents/, .claude/hooks/, .claude/settings.json and .claude/cdd-helper-needs and
+# the template/.claude/ copies it ships.
 #
 # The template is rendered via tools/bootstrap-cdd-project.sh --stage with this repo's own
 # identifier (dir "cdd"), so expected substitution drift cancels out mechanically
@@ -22,6 +22,8 @@
 #   - .claude/settings.json matches the rendered template/.claude/settings.json.
 #     A deliberately CDD-only settings entry needs a scripts/command-drift-whitelist.txt
 #     line (.claude/settings.json) for the whole file.
+#   - .claude/cdd-helper-needs matches the rendered template copy; a file missing on
+#     either side is drift.
 #   - both settings.json files parse as JSON (requires jq) — the template's copy
 #     is generated into every bootstrapped project, so a syntax error ships silently.
 set -euo pipefail
@@ -103,6 +105,14 @@ if ! whitelisted ".claude/settings.json"; then
       .claude/settings.json "$TMP/render/.claude/settings.json"; then
     fail=1
   fi
+fi
+
+# The helper-features file (ADR 0044): same render-then-diff, no whitelist.
+if ! diff -u \
+    --label ".claude/cdd-helper-needs" \
+    --label "template/.claude/cdd-helper-needs (rendered)" \
+    .claude/cdd-helper-needs "$TMP/render/.claude/cdd-helper-needs"; then
+  fail=1
 fi
 
 # The render above uses this repo's own dir, `cdd`, so a template line that hardcodes
