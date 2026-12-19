@@ -140,7 +140,7 @@ These helpers encode an invariant worth stating explicitly:
 
 This invariant prevents losing in-flight work and prevents stale handoffs from accumulating.
 
-A second, equally project-independent helper — `cdd-state` (`tools/cdd-state.sh`) — manages the per-task state record (§2.13). It installs the same way and has its own tiny contract: `seed` / `set` plus the `<branch>.state.json` layout. It is independent of the worktree helper, which only *deletes* the record, so the frozen worktree contract above is unchanged.
+A second, equally project-independent helper — `cdd-state` (`tools/cdd-state.sh`) — manages the per-task state record (§2.13). It installs the same way and has its own tiny contract: `seed` / `set` plus the `<branch>.state.json` layout, and a read-only `list --json` for other tools. It is independent of the worktree helper, which only *deletes* the record, so the frozen worktree contract above is unchanged.
 
 Both helpers' `install` refuses on a machine missing one of CDD's required tools, and each command checks the tools it uses before it changes anything (§2.18).
 

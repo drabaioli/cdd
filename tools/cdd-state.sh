@@ -83,6 +83,12 @@
 #                                      per-repo marker: it annotates a task rather than
 #                                      advancing it. Adding a field needs no
 #                                      schema_version bump.
+#   cdd-state list --json          Print every task record on the machine, any repo,
+#                                      as {schema_version, tasks: [{repo, branch,
+#                                      record} | {repo, branch, error}]}, error being
+#                                      `unparseable` or `unsupported_schema_version`.
+#                                      Read-only, for other tools; needs no record and
+#                                      no git repo. An older helper exits 2.
 #   cdd-state stages               Print the lifecycle enum, least -> most advanced,
 #                                      one stage per line. Read-only, needs no record
 #                                      and no jq; it is the capability probe an older
@@ -340,7 +346,7 @@ cdd-state() {
     stages) cdd-state-stages; return 0 ;;
     install) shift; cdd-state-install "$@"; return ;;
     ""|-h|--help|help)
-      echo "usage: cdd-state {seed <branch> [--base <branch>] | lane <branch> <small|standard> | issue-refs <branch> <ref>... | partial-refs [<ref>...] | set <stage> [--pr N] | set-field <x-key> <json-value> [--branch <branch>] | get <field> | stages | install}" >&2
+      echo "usage: cdd-state {seed <branch> [--base <branch>] | lane <branch> <small|standard> | issue-refs <branch> <ref>... | partial-refs [<ref>...] | set <stage> [--pr N] | set-field <x-key> <json-value> [--branch <branch>] | get <field> | list --json | stages | install}" >&2
       [[ -n "${1:-}" ]] || return 2; return 0 ;;
   esac
 
@@ -693,8 +699,30 @@ cdd-state() {
       jq -r --arg f "$field" '.[$f] // empty | if type == "array" then .[] else . end' \
         "$file" 2>/dev/null || return 0
       ;;
+    list)
+      # Read-only: every record on the machine, any repo, any cwd. A record that does not
+      # parse to one value, or whose schema_version this helper does not read, is listed
+      # with an error rather than dropped. Slurping (-s) is what turns an empty file or
+      # two concatenated values into one `unparseable` entry.
+      if [[ "${1:-}" != "--json" || $# -ne 1 ]]; then
+        echo "usage: cdd-state list --json" >&2
+        return 2
+      fi
+      local f repo branch
+      for f in "$HOME"/.cdd/handoffs/*/*.state.json; do
+        [[ -f "$f" ]] || continue
+        repo="$(basename "$(dirname "$f")")"
+        branch="$(basename "$f" .state.json)"
+        jq -cs --arg repo "$repo" --arg branch "$branch" --argjson v "$CDD_STATE_SCHEMA_VERSION" \
+          '{repo: $repo, branch: $branch} + (if length != 1 then {error: "unparseable"}
+            elif (.[0] | type) == "object" and .[0].schema_version == $v then {record: .[0]}
+            else {error: "unsupported_schema_version"} end)' "$f" 2>/dev/null \
+          || jq -nc --arg repo "$repo" --arg branch "$branch" \
+            '{repo: $repo, branch: $branch, error: "unparseable"}'
+      done | jq -s --argjson v "$CDD_STATE_SCHEMA_VERSION" '{schema_version: $v, tasks: .}'
+      ;;
     *)
-      echo "usage: cdd-state {seed <branch> [--base <branch>] | lane <branch> <small|standard> | issue-refs <branch> <ref>... | partial-refs [<ref>...] | set <stage> [--pr N] | set-field <x-key> <json-value> [--branch <branch>] | get <field> | stages | install}" >&2
+      echo "usage: cdd-state {seed <branch> [--base <branch>] | lane <branch> <small|standard> | issue-refs <branch> <ref>... | partial-refs [<ref>...] | set <stage> [--pr N] | set-field <x-key> <json-value> [--branch <branch>] | get <field> | list --json | stages | install}" >&2
       cdd-state-update-hint
       return 2
       ;;

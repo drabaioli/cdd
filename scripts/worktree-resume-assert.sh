@@ -25,7 +25,7 @@
 #     `worktree: <abs path>` / `next: <command>` (`next:` alone on the review side);
 #     bare `--launch` launches claude on the unique next command, or with no prompt
 #     when there is none (discovery mode included); `--launch <cmd>` runs <cmd> with
-#     the next command
+#     the next command; the launched process does not see CLAUDE_CODE_CHILD_SESSION
 #   - the helper feature handshake (ADR 0044): a branch whose .claude/cdd-helper-needs
 #     names a feature the helper lacks resumes with exactly one stderr line naming
 #     `update`
@@ -48,6 +48,9 @@ pass() { echo "ok: $*"; }
 # jq is required: check 7 reads the state record with it. A missing tool is a failure,
 # never a skip (scripts/ci.sh).
 command -v jq >/dev/null 2>&1 || fail "jq is required and not installed"
+
+# The caller may itself run inside Claude Code; only the check that sets it sees it.
+unset CLAUDE_CODE_CHILD_SESSION
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -81,7 +84,7 @@ mkdir -p "$WORK/bin"
 export CLAUDE_STUB_LOG="$WORK/claude.log"
 cat > "$WORK/bin/claude" <<'EOF'
 #!/usr/bin/env bash
-echo "claude $*" >> "$CLAUDE_STUB_LOG"
+echo "claude $*${CLAUDE_CODE_CHILD_SESSION:+ child=$CLAUDE_CODE_CHILD_SESSION}" >> "$CLAUDE_STUB_LOG"
 exit 0
 EOF
 chmod +x "$WORK/bin/claude"
@@ -310,12 +313,14 @@ out="$(run_resume "$WORK/repoI" "" "$FEATURE_B" --no-launch 2>/dev/null)" \
 grep -q "/cdd-pre-pr" <<<"$out" || fail "the review-side Next: line must still print. Output:\n$out"
 pass "launch control: --no-launch prints a bare next: on the review side"
 
-# Bare --launch launches claude on the unique next command.
+# Bare --launch launches claude on the unique next command, without the caller's
+# CLAUDE_CODE_CHILD_SESSION (the stub would log it).
 new_clone repoJ plan_written
-run_resume "$WORK/repoJ" "" "$FEATURE_B" --launch >/dev/null 2>&1 || fail "resume --launch failed"
+(export CLAUDE_CODE_CHILD_SESSION=1; run_resume "$WORK/repoJ" "" "$FEATURE_B" --launch) >/dev/null 2>&1 \
+  || fail "resume --launch failed"
 [[ "$(cat "$CLAUDE_STUB_LOG")" == "claude /cdd-implement" ]] \
-  || fail "bare --launch must launch claude /cdd-implement. Log: $(cat "$CLAUDE_STUB_LOG")"
-pass "launch control: bare --launch launches claude on the next command"
+  || fail "bare --launch must launch claude /cdd-implement, without CLAUDE_CODE_CHILD_SESSION. Log: $(cat "$CLAUDE_STUB_LOG")"
+pass "launch control: bare --launch launches claude on the next command, without CLAUDE_CODE_CHILD_SESSION"
 
 # Discovery with bare --launch: --launch does not swallow the missing branch, and with
 # no single next command claude gets no prompt (the stub logs "claude " for no args).
