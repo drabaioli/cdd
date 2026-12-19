@@ -691,9 +691,10 @@ cdd-worktree() {
     return 0
   fi
   # The launcher's name must stay shadowable (a variable-expanded name, never `command`,
-  # `env` or an absolute path): cdd-dash wraps claude in a shell function. Pinned by
-  # scripts/worktree-launch-assert.sh.
-  "${launcher[@]}" "${launch[@]}"
+  # `env` or an absolute path): cdd-dash wraps claude in a shell function. The subshell
+  # clears CLAUDE_CODE_CHILD_SESSION for the launched process only (shell-helpers.md,
+  # Launch control). Pinned by scripts/worktree-launch-assert.sh.
+  ( unset CLAUDE_CODE_CHILD_SESSION; "${launcher[@]}" "${launch[@]}" )
 }
 
 # cdd-worktree-unsafe <worktree> — return 1, saying why, when removing the worktree
@@ -1506,7 +1507,8 @@ cdd-worktree-resume() {
   if (( no_launch )); then
     printf 'worktree: %s\nnext:%s\n' "$PWD" "${next:+ $next}"
   elif (( ${#launcher[@]} )); then
-    "${launcher[@]}" ${next:+"$next"}
+    # Launched without CLAUDE_CODE_CHILD_SESSION, as in cdd-worktree (shell-helpers.md).
+    ( unset CLAUDE_CODE_CHILD_SESSION; "${launcher[@]}" ${next:+"$next"} )
   fi
 }
 

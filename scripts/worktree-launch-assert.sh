@@ -36,7 +36,9 @@
 #     or worktree is created (process doc §2.18), but a call with no branch still gets
 #     the usage line and exit 1
 #   - launch control: with no flag the launch goes to a shell-function `claude` when
-#     one shadows the binary (cdd-dash relies on it); `--no-launch` launches nothing,
+#     one shadows the binary (cdd-dash relies on it); the launched command, default or
+#     `--launch`, does not see CLAUDE_CODE_CHILD_SESSION while the caller keeps it;
+#     `--no-launch` launches nothing,
 #     needs no claude, leaves the shell in the worktree and ends stdout with
 #     `worktree: <abs path>` / `next: <command>`; `--launch <cmd>` runs <cmd> with
 #     exactly claude's arguments; a missing launcher stops with exit 4 before any
@@ -61,6 +63,9 @@ pass() { echo "ok: $*"; }
 # jq is required: without it the helpers stop, leaving nothing to test. A missing tool is
 # a failure, never a skip (scripts/ci.sh).
 command -v jq >/dev/null 2>&1 || fail "jq is required and not installed"
+
+# The caller may itself run inside Claude Code; only the checks that set it see it.
+unset CLAUDE_CODE_CHILD_SESSION
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -446,21 +451,23 @@ pass "a usage error comes before the tool check"
 #     default first prompt is /cdd-plan.
 
 # 11a. The default launch must stay shadowable: cdd-dash's remote mode wraps claude in a
-#      shell function, so the function, not the PATH stub, has to get the launch.
+#      shell function, so the function, not the PATH stub, has to get the launch. It runs
+#      without CLAUDE_CODE_CHILD_SESSION, which the caller keeps.
 prep_task feat_shadow
 (
   cd "$WORK/machine"
   # shellcheck disable=SC2030,SC2031  # per-subshell HOME/PATH isolation is intended
-  export HOME="$HOME_DIR" PATH="$WORK/bin:$PATH"
+  export HOME="$HOME_DIR" PATH="$WORK/bin:$PATH" CLAUDE_CODE_CHILD_SESSION=1
   # shellcheck source=/dev/null
   source "$HELPER_WT"
   # shellcheck disable=SC2317,SC2329  # invoked indirectly, by cdd-worktree's launch
-  claude() { echo "shadow $*" >> "$CLAUDE_STUB_LOG"; }
+  claude() { echo "shadow $*${CLAUDE_CODE_CHILD_SESSION:+ child=$CLAUDE_CODE_CHILD_SESSION}" >> "$CLAUDE_STUB_LOG"; }
   cdd-worktree feat_shadow
+  echo "caller ${CLAUDE_CODE_CHILD_SESSION-unset}" >> "$CLAUDE_STUB_LOG"
 ) >/dev/null 2>&1 || fail "cdd-worktree feat_shadow failed"
-[[ "$(cat "$CLAUDE_STUB_LOG")" == "shadow /cdd-plan" ]] \
-  || fail "the default launch must reach a shell-function claude. Log: $(cat "$CLAUDE_STUB_LOG")"
-pass "launch control: the default launch reaches a shell function shadowing claude"
+[[ "$(cat "$CLAUDE_STUB_LOG")" == "shadow /cdd-plan"$'\n'"caller 1" ]] \
+  || fail "the default launch must reach a shell-function claude without CLAUDE_CODE_CHILD_SESSION, and the caller keep it. Log: $(cat "$CLAUDE_STUB_LOG")"
+pass "launch control: the default launch reaches a shell function shadowing claude, without CLAUDE_CODE_CHILD_SESSION"
 
 # 11b. --no-launch: nothing launched, the shell is left in the worktree, and stdout ends
 #      with the two fixed lines.
@@ -500,15 +507,15 @@ pass "launch control: --no-launch needs no claude"
 #      task, so /cdd-small-change, after the command's own words.
 cat > "$WORK/bin/mylaunch" <<'EOF'
 #!/usr/bin/env bash
-echo "mylaunch $*" >> "$CLAUDE_STUB_LOG"
+echo "mylaunch $*${CLAUDE_CODE_CHILD_SESSION:+ child=$CLAUDE_CODE_CHILD_SESSION}" >> "$CLAUDE_STUB_LOG"
 EOF
 chmod +x "$WORK/bin/mylaunch"
 prep_task feat_custom small
-run_worktree feat_custom --launch "mylaunch --flag x" >/dev/null 2>&1 \
+CLAUDE_CODE_CHILD_SESSION=1 run_worktree feat_custom --launch "mylaunch --flag x" >/dev/null 2>&1 \
   || fail "cdd-worktree --launch failed"
 [[ "$(cat "$CLAUDE_STUB_LOG")" == "mylaunch --flag x /cdd-small-change" ]] \
-  || fail "--launch must run the command with claude's arguments, and no claude. Log: $(cat "$CLAUDE_STUB_LOG")"
-pass "launch control: --launch <cmd> runs <cmd> with claude's arguments"
+  || fail "--launch must run the command with claude's arguments, no claude and no CLAUDE_CODE_CHILD_SESSION. Log: $(cat "$CLAUDE_STUB_LOG")"
+pass "launch control: --launch <cmd> runs <cmd> with claude's arguments, without CLAUDE_CODE_CHILD_SESSION"
 
 # 11e. A launcher that is not there stops before anything is created.
 prep_task feat_nosuch
