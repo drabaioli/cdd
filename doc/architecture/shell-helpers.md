@@ -51,7 +51,7 @@ The `toolchain-sync` gate (`scripts/toolchain-sync-assert.sh`) pins all of this 
 
 `cdd-worktree` is the one place where behaviour depends on the project's baseline: which prompt it hands the new session. It resolves that by **probing the ground truth** — whether the worktree it just created contains `.claude/commands/cdd-plan.md` — rather than by consulting a recorded version or marker, neither of which can be kept honest across a fleet. A retrofitted project is launched on `/cdd-plan`; one that is not gets the pre-split prose prompt naming the handoff's `## Implementation prompt` heading, which is why that heading is frozen. The `else` branch is `TRANSITIONAL(#181)` (process doc §2.20).
 
-The probe covers only the helper-newer-than-project direction. The reverse, an older helper under a project whose commands rely on something it lacks, is caught by a **feature handshake** (ADR 0044). The project lists the helper feature names its commands need in `.claude/cdd-helper-needs`, template-shipped and CDD-managed, so it upgrades with the commands; the helper lists the names it has in `cdd-worktree-features`, one list for the whole install. `cdd-worktree-check-needs` compares them right after both `cdd-worktree` and `cdd-worktree-resume` enter the worktree, so it runs on both sides of the probe: a needed name the helper lacks prints one stderr line naming the missing names and `update`, and the command goes on; extra helper names, equal lists or no file print nothing, and stdout (the `--no-launch` lines) is untouched. A `cdd-worktree` older than the handshake reads nothing and cannot warn about its own age; that direction is closed instead by keeping the install current ([Staying current](#staying-current)). Pinned by `scripts/worktree-launch-assert.sh` (older, newer, equal, no file, and every template name being one the helper lists) and `scripts/worktree-resume-assert.sh`.
+The probe covers only the helper-newer-than-project direction. The reverse, an older helper under a project whose commands rely on something it lacks, is caught by a **feature handshake** (ADR 0044). The project lists the helper feature names its commands need in `.claude/cdd-helper-needs`, template-shipped and CDD-managed, so it upgrades with the commands; the helper lists the names it has in `cdd-worktree-features`, one list for the whole install (a name may instead serve an outside consumer, like `done-json` for cdd-dash, and then no project lists it). `cdd-worktree-check-needs` compares them right after both `cdd-worktree` and `cdd-worktree-resume` enter the worktree, so it runs on both sides of the probe: a needed name the helper lacks prints one stderr line naming the missing names and `update`, and the command goes on; extra helper names, equal lists or no file print nothing, and stdout (the `--no-launch` lines) is untouched. A `cdd-worktree` older than the handshake reads nothing and cannot warn about its own age; that direction is closed instead by keeping the install current ([Staying current](#staying-current)). Pinned by `scripts/worktree-launch-assert.sh` (older, newer, equal, no file, and every template name being one the helper lists) and `scripts/worktree-resume-assert.sh`.
 
 Inside the retrofitted branch the helper makes a second, independent decision: which **lane** the task takes. It reads `.lane` from the state record with the same `jq` idiom it already uses for `base_branch`, and launches `/cdd-small-change` only when the marker says `small` *and* `.claude/commands/cdd-small-change.md` exists in the worktree it just created. The two conditions are deliberately both required — the marker crosses machines on the task ref, so it can arrive in a project that does not ship the command. Every other outcome (no record, no marker, an unrecognised value, a helper predating this code) leaves the `/cdd-plan` default: a lost marker costs a window and can never skip a gate. `$handoff_dir` is absolute, so the read still resolves after the `cd` into the new worktree. Pinned by `scripts/worktree-launch-assert.sh` in all four directions.
 
@@ -211,7 +211,50 @@ Every task artifact in `~/.cdd/handoffs/<repo>/` is a flat, branch-named sibling
 
 **Branch resolution.** Merged by ancestry → `git branch -d`. Otherwise `-D` needs a merged PR the code host confirms is **this branch's**: `cdd-worktree-merged-pr` is given the local tip and checks it against `pr-merged`'s `head_sha`, because a reused branch name's old merged PR also reads as merged by name. The head **contains** the tip — is it, or descends from it, so the PR merged every local commit (`cdd-worktree-tip-in-head`, which fetches a head not present locally, best-effort) — → force-deleted; a branch merely behind its PR (commits pushed from another machine, one made in the web UI) is still this branch's. Otherwise → the keep/delete/abort prompt, and no issue is closed even if the human deletes (the merged PR is not this task's). Absent (an adapter that does not report it) → the prompt too, and a task with issue refs keeps its record for `gc`, as when the code host could not answer. The same comparison runs on the ancestry path for a task with issue refs, deciding only whether its issues close.
 
-`scripts/worktree-done-assert.sh` (the `worktree-done` gate) pins both halves: a run from a subdirectory, an untracked file, the permission path through a logging `sudo` stub over a read-only ignored directory (skipped as root, which bypasses permissions), a locked worktree and a faked "not a working tree", a worktree with a submodule (dirty, holding an unpushed, orphaned or deinit'ed commit, a file written after the checks, locked, a permission error, and removed while holding a commit only a remote tag has), each branch outcome, and a squash-merged branch with both adapters bound at the project rung inside the worktree.
+**Unattended** ([ADR 0046](adr/0046-run-worktree-done-unattended.md)). `cdd-worktree-done [--non-interactive] [--json]`: `--non-interactive` never prompts and never runs `sudo`; `--json` implies it, prints exactly one JSON object on stdout and sends all other text to stderr. The caller must source the helper: the PATH shim still refuses, in text only, with exit 1. Without `--json`, a run that did not finish ends with the stderr line `cdd-worktree-done: <outcome> (<reason>)`. Git and ssh prompts and the pager are off for the run.
+
+- `done` (exit 0): the worktree and branch are gone, and so are the task files unless `left_for_gc` is true.
+- `refused`: stopped before the first issue close or deletion. A refusal after the pull (`not_merged`, `pr_unconfirmed`, `pr_mismatch`, `pull_failed`) leaves the calling shell in the main worktree, so a re-run must `cd` back.
+- `failed`: stopped after that point; the JSON says what was already closed or removed.
+
+```json
+{
+  "schema_version": 1,
+  "outcome": "failed",
+  "reason": "permission_denied",
+  "branch": "my_task",
+  "pr": {"ref": "7", "url": "https://…"},
+  "artifacts": {"worktree": "partial", "branch": "kept", "handoff": "kept",
+                "plan": "absent", "state": "kept", "task_ref": "not_removed"},
+  "issues": {"closed": ["#5"], "not_closed": ["#6"], "left_for_gc": false}
+}
+```
+
+| Reason                   | Outcome            | Exit | When                                                        |
+| ------------------------ | ------------------ | ---- | ----------------------------------------------------------- |
+| `usage`                  | refused            | 2    | an unknown argument (a usage error without the flags too)   |
+| `missing_tool`           | refused            | 4    | `git` or `jq` is not installed                              |
+| `adapter_broken`         | refused            | 1    | the code-host or tracker adapter is installed but unusable  |
+| `wrong_branch`           | refused            | 1    | on the default branch, detached, or not in a repo           |
+| `unsafe_worktree`        | refused or failed  | 1    | uncommitted or untracked files, or submodule commits found nowhere else; `failed` when they appear during the run |
+| `permission_denied`      | refused or failed  | 1    | files the user cannot delete; `failed` when only the removal finds them |
+| `no_main_worktree`       | refused            | 1    | no worktree on the default branch, or it cannot be entered  |
+| `pull_failed`            | refused            | 1    | `git pull --ff-only` failed                                 |
+| `not_merged`             | refused            | 1    | the branch has no merged PR                                 |
+| `pr_unconfirmed`         | refused            | 1    | the code host gave no answer, or no head commit to check    |
+| `pr_mismatch`            | refused            | 1    | the merged PR is for other commits                          |
+| `worktree_remove_failed` | failed             | 1    | git would not remove the worktree, e.g. it is locked        |
+| `branch_delete_failed`   | failed             | 1    | the worktree is gone, but git would not delete the branch   |
+| `task_files_kept`        | failed             | 1    | the worktree and branch are gone, but the handoff, plan or state record could not be deleted; delete it by hand |
+
+- `reason` is null when done. `branch`, `pr`, `artifacts` and `issues` are all null when the run stopped before looking at the task (`usage`, `missing_tool`, `wrong_branch`, a broken code host).
+- `pr` is null unless a merged PR was confirmed as this branch's, or the reason is `pr_unconfirmed` or `pr_mismatch` and the host named one. A branch merged by ancestry with no recorded issues is never looked up. `url` is null when the adapter reports none.
+- `artifacts` compares what exists now with what existed at the start: `removed`, `kept`, or `absent` (never there). A `partial` worktree is one git no longer lists while its directory remains; delete the directory by hand. `task_ref` says whether the delete on `origin` succeeded: `not_removed` means it was not tried or failed, and `removed` can also mean the ref never existed, since a host may accept that delete. Telling them apart would cost a network call.
+- `issues.not_closed` is every other recorded issue, partial ones included; both lists are empty when the run stopped before reading them. `left_for_gc` is true when a close must be retried, so the handoff, plan, state record and task ref stay for `cdd-worktree-gc`.
+
+The up-front permission check (`cdd-worktree-undeletable`) covers the worktree and its own git dir, where submodule clones live, and names any non-empty directory the user cannot read, write and enter. The report is built from what exists afterwards, not from tracking each deletion, so it stays true when `rm` is aliased to `rm -i`.
+
+`scripts/worktree-done-assert.sh` (the `worktree-done` gate) pins both halves: a run from a subdirectory, an untracked file, the permission path through a logging `sudo` stub over a read-only ignored directory (skipped as root, which bypasses permissions), a locked worktree and a faked "not a working tree", a worktree with a submodule (dirty, holding an unpushed, orphaned or deinit'ed commit, a file written after the checks, locked, a permission error, and removed while holding a commit only a remote tag has), each branch outcome, a squash-merged branch with both adapters bound at the project rung inside the worktree, and, unattended, every reason code with the JSON it prints.
 
 ## Garbage collection (`cdd-worktree-gc`)
 

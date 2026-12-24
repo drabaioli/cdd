@@ -29,11 +29,17 @@
 # repo's): a squash-merged branch is force-deleted and its issue closed through them,
 # since every adapter call happens before the worktree is removed.
 #
+# Unattended (--non-interactive, --json; ADR 0046): one case per reason code. Under
+# --json stdout is exactly one JSON object; stdin is never read and sudo never run. A
+# `refused` run leaves the worktree, branch, handoff, plan and state in place and closes
+# no issue; a `failed` one reports what was already closed or removed.
+#
 # Like issue-close-assert.sh it stands in a local bare repo for origin and gives the
 # helper its own $HOME. A stub code-host adapter (the machine rung) answers pr-merged
 # for the branches in $MERGED, with head_sha chosen by $HEADMODE: match (the local
-# branch's tip), mismatch (a fixed foreign SHA), missing (no field), or a literal SHA
-# (the PR's head on origin, ahead of the local branch). A logging `sudo`
+# branch's tip), url (match, with a PR url), mismatch (a fixed foreign SHA), missing (no
+# field), down (the call fails), or a literal SHA (the PR's head on origin, ahead of the
+# local branch). A logging `sudo`
 # stub on PATH restores write permission and runs its arguments, so the sudo path runs
 # without real sudo; a `git` wrapper fakes the "not a working tree" failure, which the
 # top-level removal target no longer reaches through normal use.
@@ -116,6 +122,8 @@ case "$1" in
     if grep -qxF -- "$2" "$MERGED" 2>/dev/null; then
       case "$(cat "$HEADMODE")" in
         match)    echo '{"merged":true,"ref":"7","head_sha":"'"$(git rev-parse "refs/heads/$2")"'"}' ;;
+        url)      echo '{"merged":true,"ref":"7","url":"https://host/pr/7","head_sha":"'"$(git rev-parse "refs/heads/$2")"'"}' ;;
+        down)     exit 1 ;;
         mismatch) echo '{"merged":true,"ref":"7","head_sha":"'"$FOREIGN_SHA"'"}' ;;
         missing)  echo '{"merged":true,"ref":"7"}' ;;
         *)        echo '{"merged":true,"ref":"7","head_sha":"'"$(cat "$HEADMODE")"'"}' ;;
@@ -467,5 +475,265 @@ grep -qx "issue #9: closed" "$WORK/out" || fail "project rung: expected the clos
 { ! has_branch p_sq && [[ ! -e "$WORK/wt-p_sq" && ! -e "$DIR/p_sq.state.json" ]]; } \
   || fail "project rung: something was kept$(show)"
 pass "project-rung adapters: a squash-merged branch is force-deleted, its issue closed"
+
+# --- unattended ----------------------------------------------------------------
+
+# A logging tracker at the machine rung; closing #6 fails.
+TRACKER_LOG="$WORK/tracker.log"; export TRACKER_LOG
+cat > "$HOME_A/.cdd/adapters/tracker" <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >> "$TRACKER_LOG"
+case "$1" in
+  describe) echo '{"capability":"tracker","contract":1,"backend":"stub","ref_pattern":"^#[0-9]+$","verbs":["issue-transition"]}' ;;
+  issue-transition)
+    [[ "$2" == "#6" ]] && exit 1
+    echo "{\"ref\":\"$2\",\"state\":\"closed\",\"changed\":true}" ;;
+  *) exit 3 ;;
+esac
+EOF
+chmod 755 "$HOME_A/.cdd/adapters/tracker"
+
+# A git wrapper that fails one step, chosen by $GITMODE, and logs pull's environment.
+# rm-perm acts as git does on an undeletable file: the admin entry goes, the files stay.
+GIT_ENV_LOG="$WORK/gitenv.log"; export GIT_ENV_LOG
+mkdir -p "$WORK/gitmode"
+printf '#!/usr/bin/env bash\nREAL_GIT=%q\n' "$(command -v git)" > "$WORK/gitmode/git"
+cat >> "$WORK/gitmode/git" <<'EOF'
+case "${GITMODE:-}:${1-} ${2-}" in
+  "rm-perm:worktree remove")
+    rm -rf "$("$REAL_GIT" -C "$3" rev-parse --absolute-git-dir)"
+    echo "error: failed to delete '$3': Permission denied" >&2; exit 255 ;;
+  "branch-fail:branch -d"|"branch-fail:branch -D") echo "error: cannot delete branch" >&2; exit 1 ;;
+esac
+if [[ "${1-}" == pull ]]; then
+  echo "$GIT_TERMINAL_PROMPT|${GIT_ASKPASS-unset}|$GIT_PAGER|$GIT_SSH_COMMAND" > "$GIT_ENV_LOG"
+fi
+exec "$REAL_GIT" "$@"
+EOF
+chmod +x "$WORK/gitmode/git"
+
+# task <branch> [zero] — a worktree with all three task files, #5 recorded.
+task() {
+  worktree "$@"
+  touch "$DIR/$1.plan.md"
+  printf '{"stage":"pr_open","issue_refs":["#5"]}\n' > "$DIR/$1.state.json"
+}
+# Afterwards, record where the caller's shell is and what is left on its stdin.
+done_then() {
+  local rc=0
+  cdd-worktree-done "$@" || rc=$?
+  { pwd -P; cat; } > "$WORK/after"
+  return "$rc"
+}
+j() { jq -r "$1" "$WORK/out"; }
+# json <label> <dir> <rc> <outcome> <reason> [<arg>...] — run done --json and check them.
+json() {
+  local label="$1" dir="$2" rc="$3" outcome="$4" reason="$5"; shift 5
+  : > "$TRACKER_LOG"
+  run "dy" "$dir" done_then --json "$@"
+  [[ $RC -eq $rc ]] || fail "$label: expected exit $rc, got $RC$(show)"
+  jq -es 'length == 1 and (.[0] | type == "object" and .schema_version == 1)' "$WORK/out" >/dev/null \
+    || fail "$label: stdout is not exactly one JSON object$(show)"
+  [[ "$(j .outcome) $(j .reason)" == "$outcome $reason" ]] || fail "$label: expected $outcome/$reason$(show)"
+  [[ "$(tail -n 1 "$WORK/after")" == dy ]] || fail "$label: stdin was read$(show)"
+  no_sudo || fail "$label: sudo was called$(show)"
+}
+# untouched <label> <branch> — nothing removed, no issue closed, whatever was reported.
+untouched() {
+  { [[ -d "$WORK/wt-$2" ]] && listed "$WORK/wt-$2" && has_branch "$2"; } || fail "$1: worktree or branch touched$(show)"
+  [[ -f "$DIR/$2.md" && -f "$DIR/$2.plan.md" && -f "$DIR/$2.state.json" ]] || fail "$1: a task file was removed$(show)"
+  ! grep -q "^issue-transition" "$TRACKER_LOG" || fail "$1: an issue was closed$(show)"
+}
+# refused <reason> <branch> — run from its worktree: refused, untouched, and reported so.
+refused() {
+  json "refused, $1" "$WORK/wt-$2" 1 refused "$1"
+  untouched "refused, $1" "$2"
+  [[ "$(j '.artifacts | [.worktree, .branch, .handoff, .plan, .state, .task_ref] | join(" ")')" \
+     == "kept kept kept kept kept not_removed" ]] || fail "refused, $1: wrong artifacts$(show)"
+  [[ "$(j .branch) $(j '.issues.closed | length')" == "$2 0" ]] || fail "refused, $1: wrong branch or issues$(show)"
+}
+nulls() { [[ "$(j '[.branch, .pr, .artifacts, .issues] | map(. == null) | all')" == true ]] || fail "$1: expected null fields$(show)"; }
+
+task u_task
+echo u_task >> "$MERGED"; echo match > "$HEADMODE"
+U="$WORK/wt-u_task"
+
+json "usage" "$U" 2 refused usage --bogus
+nulls "usage"; untouched "usage" u_task
+run "" "$U" cdd-worktree-done --bogus
+[[ $RC -eq 2 ]] || fail "usage, plain: expected exit 2, got $RC$(show)"
+grep -q "^usage: cdd-worktree-done" "$WORK/err" || fail "usage, plain: expected the usage line$(show)"
+untouched "usage, plain" u_task
+pass "an unknown argument is a usage error, before anything is touched"
+
+# A PATH holding only what the helper runs before it notices jq is missing.
+mkdir -p "$WORK/nojq"
+for tool in git bash cat cksum dirname basename; do ln -s "$(command -v "$tool")" "$WORK/nojq/$tool"; done
+without_jq() { PATH="$WORK/nojq" done_then "$@"; }
+: > "$TRACKER_LOG"
+run "dy" "$U" without_jq --json
+[[ $RC -eq 4 ]] || fail "missing tool: expected exit 4, got $RC$(show)"
+jq -es 'length == 1 and .[0].outcome == "refused" and .[0].reason == "missing_tool"' "$WORK/out" >/dev/null \
+  || fail "missing tool: expected one refused/missing_tool object$(show)"
+nulls "missing tool"; untouched "missing tool" u_task
+pass "without jq, --json still prints one object, reason missing_tool, exit 4"
+
+chmod -x "$HOME_A/.cdd/adapters/code-host"
+json "broken code host" "$U" 1 refused adapter_broken
+nulls "broken code host"; untouched "broken code host" u_task
+chmod +x "$HOME_A/.cdd/adapters/code-host"
+chmod -x "$HOME_A/.cdd/adapters/tracker"
+refused adapter_broken u_task
+chmod +x "$HOME_A/.cdd/adapters/tracker"
+pass "a broken code host or tracker is refused as adapter_broken"
+
+json "main worktree" "$MACHINE" 1 refused wrong_branch
+nulls "main worktree"
+json "not a repo" "$WORK" 1 refused wrong_branch
+pass "the main worktree, or no repo, is refused as wrong_branch"
+
+touch "$U/stray.txt"
+refused unsafe_worktree u_task
+rm "$U/stray.txt"
+pass "a dirty worktree is refused as unsafe_worktree"
+
+git -C "$MACHINE" checkout -q --detach
+refused no_main_worktree u_task
+git -C "$MACHINE" worktree add -q "$WORK/wt-gone" main 2>/dev/null
+rm -rf "$WORK/wt-gone"
+refused no_main_worktree u_task
+git -C "$MACHINE" worktree prune
+git -C "$MACHINE" checkout -q main
+pass "no worktree on the default branch, or one that is gone, is refused as no_main_worktree"
+
+git -C "$MACHINE" remote set-url origin "$WORK/nowhere.git"
+refused pull_failed u_task
+git -C "$MACHINE" remote set-url origin "$WORK/origin.git"
+pass "a failing pull is refused as pull_failed"
+
+echo missing > "$HEADMODE"
+refused pr_unconfirmed u_task
+[[ "$(j '.pr | "\(.ref) \(.url)"')" == "7 null" ]] || fail "pr_unconfirmed: the PR the host named is missing$(show)"
+echo down > "$HEADMODE"
+refused pr_unconfirmed u_task
+[[ "$(j .pr)" == null ]] || fail "pr_unconfirmed, no answer: expected no PR$(show)"
+echo mismatch > "$HEADMODE"
+refused pr_mismatch u_task
+[[ "$(j .pr.ref)" == 7 ]] || fail "pr_mismatch: the PR is missing$(show)"
+echo match > "$HEADMODE"
+pass "an unconfirmed or mismatched PR is refused, naming the PR the host reported"
+
+task u_open
+refused not_merged u_open
+[[ "$(j .pr)" == null ]] || fail "not_merged: expected no PR$(show)"
+[[ "$(j '.issues.not_closed | join(" ")')" == "#5" ]] || fail "not_merged: #5 should be listed as not closed$(show)"
+: > "$TRACKER_LOG"
+run "dy" "$WORK/wt-u_open" done_then --non-interactive
+[[ $RC -eq 1 ]] || fail "--non-interactive: expected exit 1, got $RC$(show)"
+untouched "--non-interactive" u_open
+[[ "$(tail -n 1 "$WORK/after")" == dy ]] || fail "--non-interactive: stdin was read$(show)"
+[[ "$(tail -n 1 "$WORK/err")" == "cdd-worktree-done: refused (not_merged)" ]] \
+  || fail "--non-interactive: the last stderr line should name the reason$(show)"
+grep -q "Unmerged commits:" "$WORK/out" || fail "--non-interactive: the explanation should stay on stdout$(show)"
+! grep -q "schema_version" "$WORK/out" || fail "--non-interactive: printed JSON$(show)"
+pass "an unmerged branch is refused as not_merged; without --json the last line says so"
+
+if [[ "$(id -u)" != 0 ]]; then
+  mkdir -p "$U/build/sub"; touch "$U/build/sub/x"; chmod 555 "$U/build/sub"
+  refused permission_denied u_task
+  grep -qxF "$U/build/sub" "$WORK/err" || fail "permission, refused: the directory is not named$(show)"
+  [[ -f "$U/build/sub/x" ]] || fail "permission, refused: a file was deleted$(show)"
+  # Empty, it does not stop git, so it must not stop done either.
+  chmod 755 "$U/build/sub"; rm "$U/build/sub/x"; chmod 555 "$U/build/sub"
+  pass "files the user cannot delete are refused as permission_denied before any close"
+fi
+
+# Done: closed and partial issues, the PR and its url, the task ref, the caller's cd.
+printf '{"stage":"pr_open","issue_refs":["#5","#8"],"partial_refs":["#8"]}\n' > "$DIR/u_task.state.json"
+git -C "$MACHINE" push -q origin main:refs/cdd/u_task
+git -C "$MACHINE" config core.sshCommand "myssh -i key"
+echo url > "$HEADMODE"
+EXTRA_PATH="$WORK/gitmode" json "done" "$U" 0 "done" null
+git -C "$MACHINE" config --unset core.sshCommand
+[[ "$(j '.pr | "\(.ref) \(.url)"')" == "7 https://host/pr/7" ]] || fail "done: wrong PR$(show)"
+[[ "$(j '.artifacts | [.[]] | unique | join(" ")')" == removed ]] || fail "done: everything should be removed$(show)"
+[[ "$(j '.issues | "\(.closed) \(.not_closed) \(.left_for_gc)"')" == '["#5"] ["#8"] false' ]] || fail "done: wrong issues$(show)"
+{ [[ ! -e "$U" && ! -e "$DIR/u_task.md" && ! -e "$DIR/u_task.plan.md" && ! -e "$DIR/u_task.state.json" ]] \
+  && ! listed "$U" && ! has_branch u_task; } || fail "done: something was kept$(show)"
+[[ "$(head -n 1 "$WORK/after")" == "$MACHINE" ]] || fail "done: the caller's shell is not in the main worktree$(show)"
+grep -q "^Done. In " "$WORK/err" || fail "done: the text should be on stderr$(show)"
+[[ "$(cat "$GIT_ENV_LOG")" == "0||cat|myssh -i key -oBatchMode=yes" ]] \
+  || fail "done: git could still prompt: $(cat "$GIT_ENV_LOG")"
+pass "a merged task is done: PR, artifacts and issues reported, prompts off, the cd kept"
+
+task u_gc; echo u_gc >> "$MERGED"
+printf '{"stage":"pr_open","issue_refs":["#5","#6"]}\n' > "$DIR/u_gc.state.json"
+rm "$DIR/u_gc.plan.md"
+GIT_SSH="/my wrap" EXTRA_PATH="$WORK/gitmode" json "failed close" "$WORK/wt-u_gc" 0 "done" null
+[[ "$(cat "$GIT_ENV_LOG")" == '0||cat|/my\ wrap -oBatchMode=yes' ]] \
+  || fail "failed close: GIT_SSH was not carried over: $(cat "$GIT_ENV_LOG")"
+[[ "$(j '.issues | "\(.closed) \(.not_closed) \(.left_for_gc)"')" == '["#5"] ["#6"] true' ]] || fail "failed close: wrong issues$(show)"
+[[ "$(j '.artifacts | [.worktree, .branch, .handoff, .plan, .state, .task_ref] | join(" ")')" \
+   == "removed removed kept absent kept not_removed" ]] || fail "failed close: wrong artifacts$(show)"
+[[ -f "$DIR/u_gc.state.json" ]] || fail "failed close: the state record was removed$(show)"
+pass "a failed issue close is done with left_for_gc, the state record kept"
+
+# failed <reason> <branch> <artifacts> — #5 was closed first and must be listed.
+failed() {
+  json "failed, $1" "$WORK/wt-$2" 1 failed "$1"
+  [[ "$(j '.artifacts | [.worktree, .branch, .handoff, .plan, .state, .task_ref] | join(" ")')" == "$3" ]] \
+    || fail "failed, $1: expected artifacts $3$(show)"
+  [[ "$(j '.issues.closed | join(" ")') $(j .pr.ref)" == "#5 7" ]] || fail "failed, $1: the closed issue or PR is missing$(show)"
+}
+export GITMODE=""
+
+task u_lock; echo u_lock >> "$MERGED"
+git -C "$MACHINE" worktree lock --reason smoke "$WORK/wt-u_lock"
+failed worktree_remove_failed u_lock "kept kept kept kept kept not_removed"
+git -C "$MACHINE" worktree unlock "$WORK/wt-u_lock"
+pass "a locked worktree is failed as worktree_remove_failed, listing the closed issue"
+
+task u_perm; echo u_perm >> "$MERGED"
+GITMODE=rm-perm EXTRA_PATH="$WORK/gitmode" failed permission_denied u_perm "partial kept kept kept kept not_removed"
+grep -q "git worktree prune && git branch -D u_perm" "$WORK/err" || fail "permission, failed: expected how to finish$(show)"
+pass "a permission error during the removal is failed, the worktree partial"
+
+task u_br; echo u_br >> "$MERGED"
+GITMODE=branch-fail EXTRA_PATH="$WORK/gitmode" failed branch_delete_failed u_br "removed kept kept kept kept not_removed"
+task u_br_i; echo u_br_i >> "$MERGED"
+GITMODE=branch-fail EXTRA_PATH="$WORK/gitmode" run "" "$WORK/wt-u_br_i" cdd-worktree-done
+[[ $RC -eq 0 ]] || fail "branch delete, interactive: expected exit 0, got $RC$(show)"
+pass "a failed branch delete is failed unattended, and still exits 0 interactively"
+
+# The submodule recheck: a file written after the checks, once the issue is closed.
+git -C "$MACHINE" worktree add -q -b u_late "$WORK/wt-u_late" main 2>/dev/null
+git -C "$WORK/wt-u_late" submodule update -q --init 2>/dev/null
+( cd "$WORK/wt-u_late"; echo l > l.txt; git add l.txt; git commit -q -m l )
+touch "$DIR/u_late.md" "$DIR/u_late.plan.md"
+printf '{"stage":"pr_open","issue_refs":["#5"]}\n' > "$DIR/u_late.state.json"
+echo u_late >> "$MERGED"; echo "$WORK/wt-u_late/late.txt" > "$LATE"
+failed unsafe_worktree u_late "kept kept kept kept kept not_removed"
+[[ -f "$WORK/wt-u_late/late.txt" ]] || fail "late write: the file was deleted$(show)"
+: > "$LATE"
+pass "a file written after the checks is failed as unsafe_worktree, and kept"
+
+# The same without a submodule, where git's own check is what stops the removal.
+task u_late2; echo u_late2 >> "$MERGED"; echo "$WORK/wt-u_late2/late.txt" > "$LATE"
+failed unsafe_worktree u_late2 "kept kept kept kept kept not_removed"
+[[ -f "$WORK/wt-u_late2/late.txt" ]] || fail "late write, no submodule: the file was deleted$(show)"
+: > "$LATE"
+pass "without a submodule, a late file is failed as unsafe_worktree too"
+
+if [[ "$(id -u)" != 0 ]]; then
+  task u_files; echo u_files >> "$MERGED"
+  chmod 555 "$DIR"
+  failed task_files_kept u_files "removed removed kept kept kept removed"
+  chmod 755 "$DIR"
+  pass "task files that cannot be deleted are failed as task_files_kept"
+fi
+
+run "" "$MACHINE" cdd-worktree-features
+grep -qx "done-json" "$WORK/out" || fail "cdd-worktree-features does not list done-json$(show)"
+pass "cdd-worktree-features lists done-json"
 
 echo "all worktree-done checks passed"
