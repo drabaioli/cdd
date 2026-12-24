@@ -788,9 +788,9 @@ cdd-worktree-done() {
     return
   else
     # Nothing may wait for a human: git's terminal and askpass prompts, ssh's, a pager.
-    # GIT_SSH_COMMAND overrides core.sshCommand, so carry the user's own into it.
+    # GIT_SSH_COMMAND overrides core.sshCommand and GIT_SSH, so carry the user's own into it.
     local -x GIT_TERMINAL_PROMPT=0 GIT_ASKPASS="" GIT_PAGER=cat
-    local -x GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-$(git config core.sshCommand 2>/dev/null || echo ssh)} -oBatchMode=yes"
+    local -x GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-$(git config core.sshCommand 2>/dev/null || printf '%q' "${GIT_SSH:-ssh}")} -oBatchMode=yes"
     if (( json )); then
       cdd-worktree-done-run </dev/null >&2 || rc=$?
     else
@@ -819,17 +819,16 @@ cdd-worktree-done-report() {
     return 0
   fi
 
+  # git runs from the current directory: the feature worktree, or the main one once the
+  # `cd` succeeded. $main_path may name a directory that cannot be entered.
   local worktree=removed branch_state=removed task_ref=not_removed pr="" f
   local -a files=()
   if [[ -e "$feature_path" ]]; then
     # git drops the worktree from its list before deleting the directory.
     worktree=partial
-    if [[ -z "$main_path" ]] \
-      || grep -qxF "worktree $feature_path" < <(git -C "$main_path" worktree list --porcelain); then
-      worktree=kept
-    fi
+    grep -qxF "worktree $feature_path" < <(git worktree list --porcelain) && worktree=kept
   fi
-  git -C "${main_path:-$feature_path}" show-ref --verify --quiet "refs/heads/$branch" && branch_state=kept
+  git show-ref --verify --quiet "refs/heads/$branch" && branch_state=kept
   for f in "$handoff" "$plan_file" "$state_file"; do
     if [[ -f "$f" ]]; then files+=(kept)
     elif [[ -n "${existed[$f]:-}" ]]; then files+=(removed)

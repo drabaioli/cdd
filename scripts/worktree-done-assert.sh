@@ -599,8 +599,12 @@ pass "a dirty worktree is refused as unsafe_worktree"
 
 git -C "$MACHINE" checkout -q --detach
 refused no_main_worktree u_task
+git -C "$MACHINE" worktree add -q "$WORK/wt-gone" main 2>/dev/null
+rm -rf "$WORK/wt-gone"
+refused no_main_worktree u_task
+git -C "$MACHINE" worktree prune
 git -C "$MACHINE" checkout -q main
-pass "no worktree on the default branch is refused as no_main_worktree"
+pass "no worktree on the default branch, or one that is gone, is refused as no_main_worktree"
 
 git -C "$MACHINE" remote set-url origin "$WORK/nowhere.git"
 refused pull_failed u_task
@@ -665,7 +669,9 @@ pass "a merged task is done: PR, artifacts and issues reported, prompts off, the
 task u_gc; echo u_gc >> "$MERGED"
 printf '{"stage":"pr_open","issue_refs":["#5","#6"]}\n' > "$DIR/u_gc.state.json"
 rm "$DIR/u_gc.plan.md"
-json "failed close" "$WORK/wt-u_gc" 0 "done" null
+GIT_SSH="/my wrap" EXTRA_PATH="$WORK/gitmode" json "failed close" "$WORK/wt-u_gc" 0 "done" null
+[[ "$(cat "$GIT_ENV_LOG")" == '0||cat|/my\ wrap -oBatchMode=yes' ]] \
+  || fail "failed close: GIT_SSH was not carried over: $(cat "$GIT_ENV_LOG")"
 [[ "$(j '.issues | "\(.closed) \(.not_closed) \(.left_for_gc)"')" == '["#5"] ["#6"] true' ]] || fail "failed close: wrong issues$(show)"
 [[ "$(j '.artifacts | [.worktree, .branch, .handoff, .plan, .state, .task_ref] | join(" ")')" \
    == "removed removed kept absent kept not_removed" ]] || fail "failed close: wrong artifacts$(show)"
