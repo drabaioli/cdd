@@ -101,7 +101,7 @@ Group the `auto-merged` entries apart from the rest. A `no-op` entry writes noth
 - a template rename with both paths present (section 4.4) — asked before classification, above, not again;
 - local hunks that swap in another backend — migrate into `.cdd/` (section 4.4);
 - capability bindings (section 2.6) — asked before classification, above, not again;
-- binding shims that are hand-edited, missing from the old render, or bound against detection (section 4.4);
+- recoverable binding shims that are hand-edited, missing from the old render, or bound against detection (section 4.4);
 - collisions with the project's own files: in install mode any but `.claude/settings.json` (section 3.3), in upgrade mode a new template file whose path the project already uses (section 4.4);
 - any change that would drop or weaken a step or checkpoint the project itself added or customised, **whatever outcome it would otherwise get**. CDD removing a step from a shipped command the project never touched is a routine `upgrade`;
 - anything else with no clear recommendation.

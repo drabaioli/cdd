@@ -19,7 +19,8 @@ recommendation reviews nothing the PR does not.
    - the rest is **asked**: merge conflicts in CDD's files and sections (a project-owned file is
      adapted to the project's wording, not merged), files or CDD sections of `CLAUDE.md` the project
      deleted or renamed, both paths of a template rename present, backend swaps, capability
-     bindings, shims that are hand-edited, missing from the old render or bound against detection,
+     bindings, recoverable shims that are hand-edited, missing from the old render or bound against
+     detection,
      install-mode collisions with the project's own files, and anything with no clear
      recommendation.
 2. **The project's own steps are guarded.** A change that would drop or weaken a step or checkpoint
