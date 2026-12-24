@@ -66,7 +66,8 @@
 #                               with the same arguments; <cmd> is split on
 #                               whitespace, with no quoting.
 #
-#   cdd-worktree-done       After the feature branch has landed (or you've
+#   cdd-worktree-done [--non-interactive] [--json]
+#                           After the feature branch has landed (or you've
 #                               decided to abandon it), run this from the
 #                               feature worktree to: cd to the main worktree,
 #                               pull, remove the feature worktree (handling
@@ -79,6 +80,11 @@
 #                               a partial one stays open and only gets the merged
 #                               PR linked), and delete the handoff file iff the branch was
 #                               deleted and every close succeeded.
+#                               --non-interactive never prompts or runs sudo: a
+#                               case that would ask stops with a reason instead.
+#                               --json implies it and prints one JSON object on
+#                               stdout, everything else on stderr. See
+#                               shell-helpers.md, "Unattended".
 #
 #   cdd-worktree-list       List all active handoffs in ~/.cdd/handoffs/<repo-name>/
 #                               with worktree / branch / PR status. Highlights
@@ -380,7 +386,8 @@ cdd-worktree-resolve-tracker() {
 # — closed, already closed (a success: the PR's close line usually got there first), or
 # a warning. An adapter without issue-transition skips the rest in one line; retrying
 # would never help, so that is not a failure. Returns 1 when any ref failed, so the
-# caller keeps the task's record and refs/cdd/<branch> for a later gc to retry.
+# caller keeps the task's record and refs/cdd/<branch> for a later gc to retry. Each ref
+# closed or found closed is appended to CDD_CLOSED_REFS, declared `local -a` by the caller.
 #
 # <pr-ref> and <pr-url> name the merged PR (either may be ""); each ref closed now — not
 # one already closed, so a gc retry never comments twice — gets a comment linking it,
@@ -407,6 +414,7 @@ cdd-worktree-close-issues() {  # cdd-worktree-close-issues <pr-ref> <pr-url> <re
       ref="${close[i]}" rc=0
       cdd-worktree-adapter-call issue-transition "$ref" closed || rc=$?
       if (( rc == 0 )); then
+        CDD_CLOSED_REFS+=("$ref")
         if [[ "$(jq -r '.changed' <<<"$CDD_ADAPTER_OUT" 2>/dev/null)" == "false" ]]; then
           echo "issue $ref: already closed"
         else
@@ -571,9 +579,11 @@ cdd-worktree-launcher-check() {
 # cdd-worktree-features: the helper features this install has, one name per line. A
 # name covers the whole install: both helpers and the adapter library ship and install
 # together (ADR 0014). Add a name when a template change starts relying on a helper
-# verb, stage or behaviour an older install lacks; never rename or remove one (ADR 0044).
+# verb, stage or behaviour an older install lacks, or when an outside consumer does
+# (done-json, for cdd-dash), which then stays out of the template's needs file; never
+# rename or remove one (ADR 0044, ADR 0046).
 cdd-worktree-features() {
-  printf '%s\n' plan-split
+  printf '%s\n' plan-split done-json
 }
 
 # cdd-worktree-check-needs: compare the features the current worktree's project needs
@@ -737,12 +747,125 @@ cdd-worktree-unsafe() {
   fi
 }
 
+# cdd-worktree-undeletable <dir>... — print each directory under them whose contents the
+# user cannot delete. An empty one is skipped: git can still remove it. No `find
+# -writable`: GNU only.
+cdd-worktree-undeletable() {
+  local d
+  while IFS= read -r -d '' d; do
+    [[ -r "$d" && -w "$d" && -x "$d" ]] && continue
+    [[ -r "$d" && -z "$(ls -A "$d")" ]] && continue
+    printf '%s\n' "$d"
+  done < <(find "$@" -type d -print0 2>/dev/null)
+}
+
+# Tear down the current feature worktree. This wrapper reads the flags and reports;
+# cdd-worktree-done-run does the work, in this shell so its `cd` reaches the caller, and
+# leaves what it found in the locals below by dynamic scoping, as cdd-worktree-adapter
+# does. Unattended behaviour: ADR 0046.
 cdd-worktree-done() {
   if cdd-worktree-reload; then cdd-worktree-done "$@"; return; fi
+  local arg usage_error=0 unattended=0 json=0 rc=0
+  for arg in "$@"; do
+    case "$arg" in
+      --non-interactive) unattended=1 ;;
+      --json) unattended=1 json=1 ;;
+      *) usage_error=1 ;;
+    esac
+  done
+
+  # started: an issue close or a deletion may have happened (refused vs failed).
+  local reason="" started=0 branch="" main_path="" feature_path="" handoff="" state_file="" plan_file=""
+  local pr_merged=0 pr_line="" keep_for_gc=0 task_ref_removed=0
+  local -A existed=()
+  local -a CDD_ISSUE_REFS=() CDD_PARTIAL_REFS=() CDD_CLOSED_REFS=()
+
+  if (( usage_error )); then
+    echo "usage: cdd-worktree-done [--non-interactive] [--json]" >&2
+    reason=usage rc=2
+  elif (( ! unattended )); then
+    cdd-worktree-done-run
+    return
+  else
+    # Nothing may wait for a human: git's terminal and askpass prompts, ssh's, a pager.
+    # GIT_SSH_COMMAND overrides core.sshCommand, so carry the user's own into it.
+    local -x GIT_TERMINAL_PROMPT=0 GIT_ASKPASS="" GIT_PAGER=cat
+    local -x GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-$(git config core.sshCommand 2>/dev/null || echo ssh)} -oBatchMode=yes"
+    if (( json )); then
+      cdd-worktree-done-run </dev/null >&2 || rc=$?
+    else
+      cdd-worktree-done-run </dev/null || rc=$?
+    fi
+  fi
+  (( unattended )) && cdd-worktree-done-report "$rc"
+  return "$rc"
+}
+
+# Report an unattended cdd-worktree-done that ended with <rc>, from the caller's locals
+# and from what exists now. The JSON's fields: shell-helpers.md, "Unattended".
+cdd-worktree-done-report() {
+  local outcome=refused
+  (( started )) && outcome=failed
+  (( $1 == 0 )) && outcome="done" reason=""
+
+  if (( ! json )); then
+    [[ "$outcome" == "done" ]] || echo "cdd-worktree-done: $outcome ($reason)" >&2
+    return 0
+  fi
+  # Stopped before looking at the task, perhaps for want of jq.
+  if [[ -z "$feature_path" ]]; then
+    printf '{"schema_version":1,"outcome":"%s","reason":"%s","branch":null,"pr":null,"artifacts":null,"issues":null}\n' \
+      "$outcome" "$reason"
+    return 0
+  fi
+
+  local worktree=removed branch_state=removed task_ref=not_removed pr="" f
+  local -a files=()
+  if [[ -e "$feature_path" ]]; then
+    # git drops the worktree from its list before deleting the directory.
+    worktree=partial
+    if [[ -z "$main_path" ]] \
+      || grep -qxF "worktree $feature_path" < <(git -C "$main_path" worktree list --porcelain); then
+      worktree=kept
+    fi
+  fi
+  git -C "${main_path:-$feature_path}" show-ref --verify --quiet "refs/heads/$branch" && branch_state=kept
+  for f in "$handoff" "$plan_file" "$state_file"; do
+    if [[ -f "$f" ]]; then files+=(kept)
+    elif [[ -n "${existed[$f]:-}" ]]; then files+=(removed)
+    else files+=(absent); fi
+  done
+  (( task_ref_removed )) && task_ref=removed
+  # Any other merged PR the host named is not known to be this branch's.
+  if (( pr_merged )) || [[ "$reason" == pr_unconfirmed || "$reason" == pr_mismatch ]]; then
+    pr="$pr_line"
+  fi
+
+  local IFS=$'\n'
+  jq -nc --arg outcome "$outcome" --arg reason "$reason" --arg branch "$branch" --arg pr "$pr" \
+    --arg worktree "$worktree" --arg branch_state "$branch_state" --arg handoff "${files[0]}" \
+    --arg plan "${files[1]}" --arg state "${files[2]}" --arg task_ref "$task_ref" \
+    --arg refs "${CDD_ISSUE_REFS[*]-}" --arg closed "${CDD_CLOSED_REFS[*]-}" --argjson gc "$keep_for_gc" '
+    def lines: split("\n") | map(select(. != ""));
+    def known: if . == "" or . == "?" then null else . end;
+    ($pr | index(" ") // length) as $i
+    | { schema_version: 1, outcome: $outcome, reason: ($reason | known), branch: $branch,
+        pr: (if $pr == "" then null
+             else {ref: ($pr[:$i] | known), url: ($pr[$i + 1:] | known)} end),
+        artifacts: {worktree: $worktree, branch: $branch_state, handoff: $handoff, plan: $plan,
+                    state: $state, task_ref: $task_ref},
+        issues: {closed: ($closed | lines), not_closed: (($refs | lines) - ($closed | lines)),
+                 left_for_gc: ($gc == 1)} }'
+}
+
+# The teardown itself, for cdd-worktree-done only. Each early return sets `reason`.
+cdd-worktree-done-run() {
+  reason=missing_tool
   cdd-require cdd-worktree-done git jq || return 4
   # Resolve the code-host adapter before anything else: a broken one must stop the
   # command before the cd, the pull, or the worktree removal below.
   local CDD_ADAPTER="" CDD_ADAPTER_DESCRIBE="" CDD_ADAPTER_OUT="" CDD_ADAPTER_ERR="" rc=0
+  reason=adapter_broken
   cdd-worktree-adapter code-host || rc=$?
   if (( rc == 2 )); then return 1; fi
   # No code host: merged-PR detection is skipped, so a branch git cannot prove merged
@@ -750,17 +873,46 @@ cdd-worktree-done() {
   (( rc == 1 )) && cdd-worktree-no-adapter code-host "not detecting merged PRs; unmerged branches ask before deletion"
   local default_branch
   default_branch="$(cdd-worktree-default-branch --resolved)"
-  local branch
+  reason=wrong_branch
   branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" || return 1
   if [[ -z "$branch" || "$branch" == "$default_branch" || "$branch" == "HEAD" ]]; then
     echo "Run this from the feature branch worktree, not $default_branch (current: '$branch')." >&2
     return 1
   fi
 
-  # Before anything moves; the removal in step 3 runs it again.
-  cdd-worktree-unsafe "$(git rev-parse --show-toplevel)" || return 1
+  # The worktree's top level, not $PWD: run from a subdirectory, $PWD would name only it.
+  feature_path="$(git rev-parse --show-toplevel)" || return 1
+  # Derive repo name from the main worktree so this works from any worktree.
+  local repo_name f
+  repo_name="$(basename "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")")"
+  handoff="$HOME/.cdd/handoffs/${repo_name}/${branch}.md"
+  # The per-task state record (written by the slash commands) is an additive
+  # sibling of the handoff; it shares the handoff's deletion lifecycle. So does the
+  # plan file (§2.15).
+  state_file="${handoff%.md}.state.json"
+  plan_file="${handoff%.md}.plan.md"
+  for f in "$handoff" "$state_file" "$plan_file"; do
+    [[ -f "$f" ]] && existed[$f]=1
+  done
 
-  local main_path
+  # Before anything moves; the removal in step 3 runs it again.
+  reason=unsafe_worktree
+  cdd-worktree-unsafe "$feature_path" || return 1
+
+  # git reports files it cannot delete only from the removal, after the issues are closed
+  # and half the worktree is gone. With nobody to offer sudo to, look first (ADR 0046).
+  if (( unattended )); then
+    local undeletable
+    undeletable="$(cdd-worktree-undeletable "$feature_path" "$(git rev-parse --absolute-git-dir)")"
+    if [[ -n "$undeletable" ]]; then
+      reason=permission_denied
+      echo "Worktree has directories whose contents you cannot delete, aborting (first ten):" >&2
+      head -n 10 <<<"$undeletable" >&2
+      return 1
+    fi
+  fi
+
+  reason=no_main_worktree
   main_path="$(git worktree list --porcelain | awk -v ref="refs/heads/$default_branch" '
     $1 == "worktree" { path = $2 }
     $1 == "branch"   && $2 == ref { print path; exit }
@@ -770,33 +922,22 @@ cdd-worktree-done() {
     return 1
   fi
 
-  # The worktree's top level, not $PWD: run from a subdirectory, $PWD would name only it.
-  local feature_path
-  feature_path="$(git rev-parse --show-toplevel)" || return 1
-  # Derive repo name from the main worktree so this works from any worktree.
-  local repo_name
-  repo_name="$(basename "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")")"
-  local handoff="$HOME/.cdd/handoffs/${repo_name}/${branch}.md"
-  # The per-task state record (written by the slash commands) is an additive
-  # sibling of the handoff; it shares the handoff's deletion lifecycle. So does the
-  # plan file (§2.15).
-  local state_file="${handoff%.md}.state.json"
-  local plan_file="${handoff%.md}.plan.md"
-
   # The task's issue refs, read now: the state record and refs/cdd/<branch> carrying
   # them are deleted below. Only a task that recorded refs resolves the tracker, so a
   # broken tracker adapter never blocks one that did not; when it is broken it stops
   # here, before the cd, the pull or the worktree removal, as a broken code host does.
   # Resolving before the cd also finds the feature worktree's own .cdd/tracker.
-  local -a CDD_ISSUE_REFS=() CDD_PARTIAL_REFS=()
   local CDD_TRACKER="" CDD_TRACKER_DESCRIBE="" CDD_TRACKER_RC=""
+  reason=adapter_broken
   cdd-worktree-issue-refs "$branch" "$state_file"
   if (( ${#CDD_ISSUE_REFS[@]} )); then
     cdd-worktree-resolve-tracker
     if (( CDD_TRACKER_RC == 2 )); then return 1; fi
   fi
 
+  reason=no_main_worktree
   cd "$main_path" || return 1
+  reason=pull_failed
   if ! git pull --ff-only origin "$default_branch"; then
     echo "git pull failed, aborting before cleanup." >&2
     return 1
@@ -812,7 +953,7 @@ cdd-worktree-done() {
   # commit has to contain the local tip (a reused branch name's old merged PR does not),
   # so an unknown head counts as unconfirmed and one that does not contain it as no
   # merged PR — neither force-deletes.
-  local delete_mode="" branch_deleted=0 pr_merged=0 pr_unknown=0 pr_mismatch=0 pr_num="" pr_url="" pr_line="" prc tip
+  local delete_mode="" branch_deleted=0 pr_unknown=0 pr_mismatch=0 pr_num="" pr_url="" prc tip
   tip="$(git rev-parse --verify -q "refs/heads/$branch")"
 
   if git branch --merged "$default_branch" --format='%(refname:short)' | grep -qx "$branch"; then
@@ -847,6 +988,14 @@ cdd-worktree-done() {
       echo "Unmerged commits:"
       git log "$default_branch".."$branch" --oneline
       echo
+      if (( unattended )); then
+        case "$prc" in
+          2|4) reason=pr_unconfirmed ;;
+          5)   reason=pr_mismatch ;;
+          *)   reason=not_merged ;;
+        esac
+        return 1
+      fi
       local choice
       read -r -p "[d]elete (-D) / [k]eep / [a]bort? " choice
       case "$choice" in
@@ -868,13 +1017,13 @@ cdd-worktree-done() {
   # branch about to be deleted). A close that failed, or could not be attempted yet,
   # keeps the record and refs/cdd/<branch> — the only carriers of the refs — so
   # cdd-worktree-gc can retry it.
-  local keep_for_gc=0
   if [[ -n "$delete_mode" ]]; then
     if (( ${#CDD_ISSUE_REFS[@]} )); then
       if (( pr_merged )); then
         # "<number> <url>": the url is whatever follows the first space, possibly nothing.
         pr_num="${pr_line%% *}"
         [[ "$pr_line" == *" "* ]] && pr_url="${pr_line#* }"
+        started=1
         cdd-worktree-close-issues "$pr_num" "$pr_url" "${CDD_ISSUE_REFS[@]}" || keep_for_gc=1
       elif (( pr_unknown )); then
         echo "warning: could not confirm a merged PR for '$branch'; not closing ${CDD_ISSUE_REFS[*]} yet." >&2
@@ -895,10 +1044,12 @@ cdd-worktree-done() {
   # --force skips only that and git's cleanliness check (both rechecked just before it),
   # and still refuses a locked worktree, which git checks first (ADR 0042).
   local rm_err rm_rc=0
+  started=1
   rm_err="$(LC_ALL=C git worktree remove "$feature_path" 2>&1)" || rm_rc=$?
   if (( rm_rc )) && [[ "$rm_err" == *"containing submodules"* ]]; then
     # The checks ran before the pull and the branch prompt; recheck what is there now.
     if ! cdd-worktree-unsafe "$feature_path"; then
+      reason=unsafe_worktree
       echo "Nothing was deleted; worktree left in place." >&2
       return 1
     fi
@@ -909,11 +1060,20 @@ cdd-worktree-done() {
     case "$rm_err" in
       *"Permission denied"*|*"Operation not permitted"*) ;;
       *)
+        reason=worktree_remove_failed
         echo "git worktree remove failed for $feature_path: $rm_err" >&2
         echo "Nothing was deleted; worktree left in place." >&2
         return 1
         ;;
     esac
+    if (( unattended )); then
+      reason=permission_denied
+      echo "git worktree remove hit a permission error for $feature_path:" >&2
+      echo "  $(head -n 1 <<<"$rm_err")" >&2
+      echo "Finish by hand: remove that directory, then in $main_path run" >&2
+      echo "  git worktree prune && git branch $delete_mode $branch" >&2
+      return 1
+    fi
     echo
     echo "git worktree remove hit a permission error for $feature_path:"
     echo "  $(head -n 1 <<<"$rm_err")"
@@ -939,6 +1099,7 @@ cdd-worktree-done() {
     # Best-effort: drop the per-task sync ref on origin so refs/cdd/* doesn't
     # accumulate. Advisory — a failed delete (no such ref, offline) never blocks.
     if git push origin --delete "refs/cdd/$branch" 2>/dev/null; then
+      task_ref_removed=1
       echo "Removed remote task ref: refs/cdd/$branch"
     fi
   else
@@ -947,6 +1108,10 @@ cdd-worktree-done() {
     [[ -f "$state_file" ]] && echo "Kept state: $state_file"
     (( keep_for_gc )) \
       && echo "Kept state record and refs/cdd/$branch so cdd-worktree-gc can retry closing the issue(s)."
+  fi
+  if (( unattended && ! branch_deleted )); then
+    reason=branch_delete_failed
+    return 1
   fi
 
   echo "Done. In $main_path on $default_branch at $(git rev-parse --short HEAD)."
@@ -1129,7 +1294,7 @@ cdd-worktree-gc() {
   # and once per run: a broken tracker adapter then keeps only the tasks with refs,
   # and a run with none never touches the tracker at all.
   local CDD_TRACKER="" CDD_TRACKER_DESCRIBE="" CDD_TRACKER_RC="" closing r p would_close would_leave
-  local -a CDD_ISSUE_REFS=() CDD_PARTIAL_REFS=()
+  local -a CDD_ISSUE_REFS=() CDD_PARTIAL_REFS=() CDD_CLOSED_REFS=()
   local reaped=0 kept=0 pr_state pr_ref pr_url pr_head pr_tip handoff plan state items joined
   for branch in "${!seen[@]}"; do
     pr_ref="" pr_url=""

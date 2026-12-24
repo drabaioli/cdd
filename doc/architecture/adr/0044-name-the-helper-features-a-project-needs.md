@@ -1,6 +1,6 @@
 # 0044: Name the helper features a project needs
 
-**Status:** Accepted
+**Status:** Accepted; amended by [0046](0046-run-worktree-done-unattended.md) (a name may serve an outside consumer)
 
 ## Context
 
@@ -33,7 +33,8 @@
 5. **Adding a feature.** The name goes into the helper first (the same PR or an earlier one), then
    into the template's needs file. A name is never renamed, nor removed from the helper; it is
    dropped from the template's needs file once no command relies on it. A test holds every
-   template name to the helper's list.
+   template name to the helper's list. A name only an outside consumer such as cdd-dash relies on
+   stays out of the needs file (0046).
 6. **The existing one-offs.** `cdd-worktree`'s `plan_written` warning is removed; it is the first
    name, `plan-split`. `cdd-state`'s "update" hint on a refused call stays: it is the remedy at
    the failure site and also reaches projects without the file. `/cdd-retrofit`'s `cdd-state
