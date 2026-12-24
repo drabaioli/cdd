@@ -81,9 +81,10 @@
 #                               deleted and every close succeeded.
 #
 #   cdd-worktree-list       List all active handoffs in ~/.cdd/handoffs/<repo-name>/
-#                               with worktree / branch / PR status. Highlights
-#                               stale entries (handoff with no branch and no
-#                               worktree) so they're obvious to clean up.
+#                               with worktree / branch / PR status. One with no
+#                               branch and no worktree is a task not started
+#                               here, or, once its PR has merged, one for
+#                               cdd-worktree-gc to clean up.
 #
 #   cdd-worktree-resume [<branch>] [--no-launch | --launch [<cmd>]]
 #                           Pick up a task started on another machine: recreate
@@ -1038,7 +1039,11 @@ cdd-worktree-list() {
     [[ -n "$pr_line" ]] && pr="$pr_line"
 
     if [[ "$wt" == "no" && "$br" == "no" ]]; then
-      status="STALE, safe to remove handoff"
+      if [[ "$pr" == *MERGED* ]]; then
+        status="merged, run cdd-worktree-gc"
+      else
+        status="not started here"
+      fi
     elif [[ "$pr" == *MERGED* && "$wt" == "no" ]]; then
       status="merged, run cdd-worktree-done from worktree (or rm handoff)"
     elif [[ "$wt" == "yes" ]]; then

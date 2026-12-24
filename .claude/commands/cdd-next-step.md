@@ -93,7 +93,7 @@ Read `doc/knowledge_base/roadmap.md` in full. Skim `doc/architecture/index.md` a
 
 **Intent-driven and issue-driven modes**: after those, open only the docs the described task (or resolved issue) actually touches — enough to scope it and detect overlap with existing work.
 
-## 2. Check for stale handoffs
+## 2. Check for tasks already scoped
 
 List existing handoff files:
 
@@ -103,13 +103,7 @@ ls ~/.cdd/handoffs/<repo>/ 2>/dev/null
 
 The handoffs are the `<branch>.md` files. Skip their siblings — `<branch>.plan.md`, `<branch>.state.json` — and the per-repo `repo.json`.
 
-For each handoff `<branch>.md`, check whether the branch still exists locally:
-
-```bash
-git branch --list <branch>
-```
-
-If the branch is gone, the handoff is stale. For each stale handoff, ask the user inline whether to delete it with its siblings (`rm -f ~/.cdd/handoffs/<repo>/<branch>.md ~/.cdd/handoffs/<repo>/<branch>.plan.md ~/.cdd/handoffs/<repo>/<branch>.state.json`). Never delete without explicit confirmation. `cdd-worktree-list` adds each one's worktree and PR status.
+Each handoff is a task already scoped, whether or not its branch exists yet. Read its title and `## Roadmap reference`, and do not propose that task again (§3). If the given task or issue matches one (§3-intent), say so and ask how to proceed. Never delete a handoff, plan file or state record, nor offer to: cleanup belongs to `cdd-worktree-done` and `cdd-worktree-gc`.
 
 ## 3. Propose the next task (roadmap-driven mode)
 
