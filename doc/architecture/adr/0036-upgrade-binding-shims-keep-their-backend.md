@@ -1,6 +1,6 @@
 # 0036: Upgrade binding shims; keep their backend
 
-**Status:** Accepted
+**Status:** Accepted; partially superseded by [0047](0047-apply-retrofit-changes-then-flag.md) (an unrecoverable shim is kept and flagged, not asked)
 
 ## Context
 
