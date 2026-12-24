@@ -19,6 +19,8 @@
 #     merged task and left alone for a scoped one
 #   - a plan file produces NO phantom row in cdd-worktree-list, even though it shares
 #     the handoff's .md extension: the shared enumerator filters branch-named sidecars
+#   - cdd-worktree-list, for a task with no branch and no worktree: points to gc once its
+#     PR has merged, else (or with no adapter) shows it as not started here
 #   - the head guard: a merged PR whose head_sha does not contain the local branch's tip
 #     (a reused name) keeps the task; one whose head_sha is the tip, or descends from
 #     it, reaps it
@@ -126,7 +128,8 @@ install_adapter() {
 #!/usr/bin/env bash
 case "$1" in
   describe) echo '{"capability":"code-host","contract":1,"backend":"stub","verbs":["pr-for-branch","pr-merged"]}' ;;
-  pr-for-branch) echo '[]' ;;
+  pr-for-branch)
+    if [[ "$2" == "feat_merged" ]]; then echo '[{"ref":"7","state":"merged"}]'; else echo '[]'; fi ;;
   pr-merged)
     if [[ "$2" == "feat_merged" ]]; then
       echo '{"merged":true,"ref":"7","url":"https://example.invalid/pull/7"}'
@@ -158,6 +161,17 @@ run_gc() {
   )
 }
 
+run_list() {
+  (
+    cd "$WORK/machine"
+    # shellcheck disable=SC2030,SC2031  # per-subshell HOME/PATH isolation is intended
+    export HOME="$HOME_A" PATH="$WORK/bin:$PATH"
+    # shellcheck source=/dev/null
+    source "$HELPER_WT"
+    cdd-worktree-list
+  )
+}
+
 # 0. No code-host adapter at any rung: gc cannot tell a merged task from a just-scoped
 # one, so it says so in one line and reaps nothing, dry-run or --force.
 for flag in "" --force; do
@@ -173,7 +187,24 @@ done
 [[ ! -s "$GH_LOG" ]] || fail "gc with no adapter called gh: $(cat "$GH_LOG")"
 pass "no adapter: gc prints the missing-adapter line, reaps nothing, never calls gh"
 
+# The list cannot see the merged PR either, but must never call a handoff safe to remove.
+out="$(run_list 2>&1)" || fail "cdd-worktree-list with no adapter exited non-zero"
+for b in "$MERGED" "$SCOPED"; do
+  grep -qE "^$b .* not started here$" <<<"$out" \
+    || fail "list with no adapter should show $b as not started here. Output:\n$out"
+done
+grep -qi "safe to remove" <<<"$out" && fail "list called a handoff safe to remove. Output:\n$out"
+pass "no adapter: list shows a task with no branch as not started here"
+
 install_adapter
+
+# Neither task has a local branch or worktree here: only the merged one is for gc.
+out="$(run_list 2>&1)" || fail "cdd-worktree-list exited non-zero"
+grep -qE "^$MERGED .* merged, run cdd-worktree-gc$" <<<"$out" \
+  || fail "list should point to gc for the merged task. Output:\n$out"
+grep -qE "^$SCOPED .* not started here$" <<<"$out" \
+  || fail "list should show the scoped task as not started here. Output:\n$out"
+pass "list points to gc for a merged task, shows a scoped one as not started here"
 
 # 1. Dry-run: merged -> "would remove", scoped -> "keep", and nothing deleted.
 out="$(run_gc 2>&1)" || fail "gc dry-run exited non-zero"
@@ -212,16 +243,6 @@ pass "--force leaves the per-repo marker in place"
 # extension, so a bare *.md glob would list it as a phantom branch named
 # "<branch>.plan" — the whole reason cdd-worktree-handoff-branches exists. The SCOPED
 # task still has its plan file (case 2 asserted it survived), so this is the honest test.
-run_list() {
-  (
-    cd "$WORK/machine"
-    # shellcheck disable=SC2030,SC2031  # per-subshell HOME/PATH isolation is intended
-    export HOME="$HOME_A" PATH="$WORK/bin:$PATH"
-    # shellcheck source=/dev/null
-    source "$HELPER_WT"
-    cdd-worktree-list
-  )
-}
 out="$(run_list 2>&1)" || fail "cdd-worktree-list exited non-zero"
 # Data rows only: drop the adapter announcement, the header and its dashed rule. After case 2 the merged task is
 # gone, so exactly one task remains — and its plan file must add nothing.
