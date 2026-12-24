@@ -1061,6 +1061,8 @@ cdd-worktree-done-run() {
       *"Permission denied"*|*"Operation not permitted"*) ;;
       *)
         reason=worktree_remove_failed
+        # Written since the checks above: git looks again before it deletes anything.
+        [[ "$rm_err" == *"contains modified or untracked files"* ]] && reason=unsafe_worktree
         echo "git worktree remove failed for $feature_path: $rm_err" >&2
         echo "Nothing was deleted; worktree left in place." >&2
         return 1
@@ -1111,6 +1113,11 @@ cdd-worktree-done-run() {
   fi
   if (( unattended && ! branch_deleted )); then
     reason=branch_delete_failed
+    return 1
+  fi
+  if (( unattended && ! keep_for_gc )) && [[ -f "$handoff" || -f "$plan_file" || -f "$state_file" ]]; then
+    reason=task_files_kept
+    echo "Could not delete every task file; delete what is left of ${handoff%.md}.* by hand." >&2
     return 1
   fi
 

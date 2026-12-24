@@ -213,7 +213,7 @@ Every task artifact in `~/.cdd/handoffs/<repo>/` is a flat, branch-named sibling
 
 **Unattended** ([ADR 0046](adr/0046-run-worktree-done-unattended.md)). `cdd-worktree-done [--non-interactive] [--json]`: `--non-interactive` never prompts and never runs `sudo`; `--json` implies it, prints exactly one JSON object on stdout and sends all other text to stderr. The caller must source the helper: the PATH shim still refuses, in text only, with exit 1. Without `--json`, a run that did not finish ends with the stderr line `cdd-worktree-done: <outcome> (<reason>)`. Git and ssh prompts and the pager are off for the run.
 
-- `done` (exit 0): the worktree and branch are gone.
+- `done` (exit 0): the worktree and branch are gone, and so are the task files unless `left_for_gc` is true.
 - `refused`: stopped before the first issue close or deletion. A refusal after the pull (`not_merged`, `pr_unconfirmed`, `pr_mismatch`, `pull_failed`) leaves the calling shell in the main worktree, so a re-run must `cd` back.
 - `failed`: stopped after that point; the JSON says what was already closed or removed.
 
@@ -245,10 +245,11 @@ Every task artifact in `~/.cdd/handoffs/<repo>/` is a flat, branch-named sibling
 | `pr_mismatch`            | refused            | 1    | the merged PR is for other commits                          |
 | `worktree_remove_failed` | failed             | 1    | git would not remove the worktree, e.g. it is locked        |
 | `branch_delete_failed`   | failed             | 1    | the worktree is gone, but git would not delete the branch   |
+| `task_files_kept`        | failed             | 1    | the worktree and branch are gone, but the handoff, plan or state record could not be deleted; delete it by hand |
 
 - `reason` is null when done. `branch`, `pr`, `artifacts` and `issues` are all null when the run stopped before looking at the task (`usage`, `missing_tool`, `wrong_branch`, a broken code host).
 - `pr` is null unless a merged PR was confirmed as this branch's, or the reason is `pr_unconfirmed` or `pr_mismatch` and the host named one. A branch merged by ancestry with no recorded issues is never looked up. `url` is null when the adapter reports none.
-- `artifacts` compares what exists now with what existed at the start: `removed`, `kept`, or `absent` (never there). A `partial` worktree is one git no longer lists while its directory remains; delete the directory by hand. `task_ref` is `not_removed` whether it was kept, its delete failed, or it never existed: telling them apart would cost a network call.
+- `artifacts` compares what exists now with what existed at the start: `removed`, `kept`, or `absent` (never there). A `partial` worktree is one git no longer lists while its directory remains; delete the directory by hand. `task_ref` says whether the delete on `origin` succeeded: `not_removed` means it was not tried or failed, and `removed` can also mean the ref never existed, since a host may accept that delete. Telling them apart would cost a network call.
 - `issues.not_closed` is every other recorded issue, partial ones included; both lists are empty when the run stopped before reading them. `left_for_gc` is true when a close must be retried, so the handoff, plan, state record and task ref stay for `cdd-worktree-gc`.
 
 The up-front permission check (`cdd-worktree-undeletable`) covers the worktree and its own git dir, where submodule clones live, and names any non-empty directory the user cannot read, write and enter. The report is built from what exists afterwards, not from tracking each deletion, so it stays true when `rm` is aliased to `rm -i`.

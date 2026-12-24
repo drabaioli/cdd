@@ -717,6 +717,21 @@ failed unsafe_worktree u_late "kept kept kept kept kept not_removed"
 : > "$LATE"
 pass "a file written after the checks is failed as unsafe_worktree, and kept"
 
+# The same without a submodule, where git's own check is what stops the removal.
+task u_late2; echo u_late2 >> "$MERGED"; echo "$WORK/wt-u_late2/late.txt" > "$LATE"
+failed unsafe_worktree u_late2 "kept kept kept kept kept not_removed"
+[[ -f "$WORK/wt-u_late2/late.txt" ]] || fail "late write, no submodule: the file was deleted$(show)"
+: > "$LATE"
+pass "without a submodule, a late file is failed as unsafe_worktree too"
+
+if [[ "$(id -u)" != 0 ]]; then
+  task u_files; echo u_files >> "$MERGED"
+  chmod 555 "$DIR"
+  failed task_files_kept u_files "removed removed kept kept kept removed"
+  chmod 755 "$DIR"
+  pass "task files that cannot be deleted are failed as task_files_kept"
+fi
+
 run "" "$MACHINE" cdd-worktree-features
 grep -qx "done-json" "$WORK/out" || fail "cdd-worktree-features does not list done-json$(show)"
 pass "cdd-worktree-features lists done-json"

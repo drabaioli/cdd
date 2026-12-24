@@ -21,7 +21,8 @@
 - **A permission check up front.** Unattended only, before the pull: a non-empty directory the
   user cannot write to is refused. What it misses (another user's files in a sticky directory,
   immutable files, mount points) ends as `failed`.
-- **A branch git will not delete is `failed`.** Interactively it still ends with "Done" and exit 0.
+- **A branch or task file that cannot be deleted is `failed`.** Interactively it still ends with
+  "Done" and exit 0.
 - **One exit code.** 1 for every refusal and failure, plus 2 for bad usage and 4 for a missing
   tool, as elsewhere in the helper; the reason carries the rest.
 - **Unknown arguments are refused**, with or without the flags. They were ignored, so a mistyped
