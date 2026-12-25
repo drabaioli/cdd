@@ -1,6 +1,6 @@
 # 0018: Rationale lives once, at its altitude
 
-**Status:** Accepted
+**Status:** Accepted; amended 2026-12-25 (old ADRs are no longer described as append-only, #215)
 
 ## Context
 
@@ -37,7 +37,6 @@ full length, and every copy costs context on every read.
 ## Consequences
 
 - The same change cuts every repeated argument and stale pointer a sweep found.
-- ADRs are append-only: mechanics inside old ADRs stay as written; the live documents citing them
-  are corrected instead.
+- Mechanics inside old ADRs stay as written; the live documents citing them are corrected instead.
 - A template restatement is a deliberate second copy, updated with its home.
 - Drift is still possible; the mitigations are the short homes list, review, and #138.
