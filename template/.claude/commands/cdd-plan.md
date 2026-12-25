@@ -73,13 +73,13 @@ Do not fetch any of it yourself. Revise the draft by what comes back. Drop a fin
 - **to verify** — the implementing session checks it; it also gets a `## Verification` line;
 - **context only** — background the plan does not rest on.
 
-A finding that settles a decision puts an ADR into `## Doc and roadmap edits`, as any decision not recoverable from the code does.
+A significant decision goes into `## Doc and roadmap edits` as an amendment to the ADR covering it, or a new one if none does; small choices get none.
 
-Do not save the researchers' digests: what matters goes into the plan's `## External findings` with its disposition; the rest is discarded.
+Discard the researchers' digests: what matters goes into `## External findings`.
 
 ## 4. Confirm scope, then check against the requirements
 
-Surface any remaining open questions and confirm scope with the user before drafting the plan. Among equally good designs, draft the one that needs the least code.
+Surface any remaining open questions and confirm scope with the user before drafting the plan. Among equally good designs, draft the one that needs the least code, changing what exists where it fits.
 
 Then check the plan you are about to present against the handoff's `## Requirements`, criterion by criterion. If your plan does not satisfy one, or you believe a criterion is wrong, say so explicitly — do not quietly redefine done. Any deviation is a bullet in the digest below.
 

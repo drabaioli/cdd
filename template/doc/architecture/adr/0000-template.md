@@ -1,6 +1,6 @@
 # NNNN: Title
 
-**Status:** Proposed | Accepted | Superseded by `[NNNN](NNNN-title.md)`
+**Status:** Proposed | Accepted | Accepted; amended YYYY-MM-DD (<what changed>) | Superseded by `[NNNN](NNNN-title.md)`
 
 ## Context
 

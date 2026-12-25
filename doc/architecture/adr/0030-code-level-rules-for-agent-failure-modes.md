@@ -1,6 +1,6 @@
 # 0030: Code-level rules aimed at agent failure modes
 
-**Status:** Accepted
+**Status:** Accepted; amended 2026-12-25 (the helpers rule extends a helper with the same job, #215)
 
 ## Context
 
@@ -51,18 +51,21 @@ reaches every setup.
    general principles.
 3. **The rules**, each labelled by its failure mode and carrying its limit: duplicated helpers,
    hidden failures, gamed or bug-locking tests, made-up dependencies. Their text lives in
-   `CLAUDE.md` (ADR 0018).
+   `CLAUDE.md` (ADR 0018). The helpers rule uses or extends a helper with the same job, gives a
+   different job its own, and leaves unrelated duplicates alone.
 4. **Plainly worded**, each rule scoped: no emphasis, no "never".
 5. **Language-specific rules** live in the project's linter config and coding standard, never in
    the generic set.
 
 ## Rejected alternatives
 
+- "Use it if it fits as is" for helpers: it told a session to write a second helper when the first
+  nearly fit.
 - A catalogue of principles (SOLID, DRY, patterns): the agent already knows them, persona and
   principle prompts trade correctness for little quality, and context files cost.
 - "Make only the changes asked for": ADR 0026 already holds its over-engineering half
-  ("abstractions nothing needs yet"), and its scope half would contradict ADR 0026's "fixing an
-  unrelated bug or improving quality along the way stays welcome".
+  ("abstractions nothing needs yet"), and its scope half would contradict "Writing changes":
+  "fixing unrelated bugs or improving quality on the way is welcome".
 - "A new test must fail without the change it covers": it misses the bug-locking tests it was
   aimed at (a test written against buggy new code also fails without that code), costs a
   revert-and-run per test, and means nothing for a refactor; mutation testing measures what it is

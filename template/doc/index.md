@@ -11,7 +11,7 @@ Project documentation map. Each directory keeps an `index.md` pointer list: read
 
 ## What goes where
 
-- `architecture/` — module boundaries and responsibilities, data flow and key interfaces, threading / concurrency model, external boundaries, cross-cutting conventions with structural implications, and `adr/` — the decision records for every kind of decision (structural, design, tooling; append-only: why a choice was made, alternatives considered). Not user-visible behaviour or coding style.
+- `architecture/` — module boundaries and responsibilities, data flow and key interfaces, threading / concurrency model, external boundaries, cross-cutting conventions with structural implications, and `adr/` — the decision records for every kind of decision (structural, design, tooling: why a choice was made, alternatives considered). Write a new one only for a significant decision no existing record covers: it shapes structure, an interface or the workflow, or is costly to reverse, and the code and docs don't show why. A refinement amends the existing record in place, with a dated note in its Status; a reversal gets a new record and a Status update on the old one; a small choice gets none. Not user-visible behaviour or coding style.
 - `features/` — per feature: what it does, who consumes it, the surface (CLI, API, UI, protocol), inputs and outputs, observable failure modes, behavioural contracts. Not internal structure or implementation history.
 - `knowledge_base/` — the roadmap, the project overview, the engineering-practices contract, coding standards, investigation notes. Not decisions: those go in `architecture/adr/`.
 

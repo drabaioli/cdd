@@ -2,7 +2,7 @@
 
 The project's charter: what it is, why it exists, and where its boundaries sit. A fresh session
 reads this first, before descending into the architecture and feature docs. Keep it **current** —
-unlike decision records and investigation notes, this document is not append-only; update it as the
+unlike investigation notes, this document is not append-only; update it as the
 project's scope and constraints evolve.
 
 ## What it is
