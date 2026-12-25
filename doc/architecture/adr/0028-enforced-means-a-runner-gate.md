@@ -1,6 +1,6 @@
 # 0028: Enforced means a runner gate
 
-**Status:** Accepted; amended by [0029](0029-ship-the-practices-checker.md)
+**Status:** Accepted; amended by [0029](0029-ship-the-practices-checker.md) and by [0047](0047-apply-retrofit-changes-then-flag.md) (re-marking a row in a retrofit is applied and flagged, not asked)
 
 ## Context
 

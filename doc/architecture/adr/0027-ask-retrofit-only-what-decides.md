@@ -1,6 +1,6 @@
 # 0027: Ask a retrofit upgrade only what decides
 
-**Status:** Accepted
+**Status:** Accepted; partially superseded by [0047](0047-apply-retrofit-changes-then-flag.md) (a change outside `CLAUDE.md`'s CDD sections is applied and flagged when the recommendation is clear; nothing is pulled out of a batch)
 
 ## Context
 
