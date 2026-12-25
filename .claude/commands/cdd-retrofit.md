@@ -248,11 +248,7 @@ There is no fallback mode. A marker that is missing, reads `unknown`, or names a
 
 Never guess a baseline.
 
-**Upgrade stops.** A usable baseline must also be past every stop below (why: process doc §2.20). Each PR that retires marked pieces adds a row.
-
-| Stop (CDD commit) | Retires | Removed in |
-| --- | --- | --- |
-| `287ad438848a16e9c63f0e57d1097fb55de1d89b` | #148 the fourth verdict; #166 the upgrade-path `list`-mode and practices-gate proposals; #93 the legacy-token and template-rename rows; #90 the plan/implement split's `CLAUDE.md` Workflow edit | #148, #166, #93, #90 |
+**Check the upgrade stops.** They are in `tools/upgrade-stops.txt`: one commit SHA per line, oldest first; skip blank lines and lines starting with `#`. A usable baseline must also be past every one (why: process doc §2.20). Each PR that retires marked pieces adds one.
 
 For each stop, oldest first, run in this CDD repo:
 
@@ -261,7 +257,7 @@ git merge-base --is-ancestor <stop> <baseline>
 ```
 
 - Exit 0: past it.
-- Exit 1: stop the run here, before anything is created, in one line naming the stop, with the route: `git worktree add --detach <dir> <stop>` in this CDD repo, then `/cdd-retrofit <target>` from a `claude` session in `<dir>`; land that PR, then rerun here.
+- Exit 1: stop the run here, before anything is created, in one line naming the stop, with the route: `cdd-retrofit-at-stop <target>` from the CDD main checkout; land that PR, then rerun here.
 - Any other exit: report the error and stop.
 
 ### 4.2 Recover the target's identifiers

@@ -46,6 +46,7 @@ Changes flow process-first, template-second. A PR that touches the process doc b
 └── tools/
     ├── bootstrap-cdd-project.sh              # non-interactive bootstrap for new projects
     ├── cdd-worktree.sh                       # shared worktree helper (self-installing, self-updating)
+    ├── upgrade-stops.txt                     # the upgrade stops (process doc §2.20), read by /cdd-retrofit, cdd-retrofit-at-stop and cdd-dash
     ├── cdd-state.sh                          # shared task-state helper (installed by cdd-worktree.sh install; self-updating)
     └── adapters/                             # capability adapters, one dir per capability (mirrors ~/.cdd/adapters/); cdd-worktree.sh install copies them to the ~/.cdd/tools/adapters/ library that downstream .cdd/ shims exec, never a rung
         ├── tracker/

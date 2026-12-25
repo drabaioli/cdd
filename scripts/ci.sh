@@ -112,6 +112,7 @@ GATES=(
   "code-host-ladder|jq|code-host resolution: missing, broken and working adapters at every helper call site"
   "issue-close|jq|post-merge issue close from cdd-worktree-done and cdd-worktree-gc"
   "worktree-done|jq|cdd-worktree-done's removal and branch-deletion paths"
+  "retrofit-at-stop||cdd-retrofit-at-stop: the stop it picks, checkout reuse, refusals; the upgrade-stops file's format"
   "adapter-bindings|jq|bootstrap with adapter bindings: .cdd/ shims resolve and pass describe from a fresh clone (offline); an outdated shim's backend and coordinates are recovered and its text refreshed"
   "bootstrap|jq|end-to-end bootstrap into a tmpdir"
   "bootstrap-camelcase|jq|bootstrap with a CamelCase directory slug"
@@ -272,6 +273,10 @@ gate_issue_close() {
 
 gate_worktree_done() {
   ./scripts/worktree-done-assert.sh
+}
+
+gate_retrofit_at_stop() {
+  ./scripts/retrofit-at-stop-assert.sh
 }
 
 gate_adapter_bindings() {
