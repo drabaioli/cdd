@@ -163,7 +163,7 @@ Every bootstrapped or retrofitted project carries a one-line marker file holding
 Several sessions auto-commit at their gate so that a session never leaves a dirty tree for the next one to inherit. Five rules keep this non-disruptive:
 
 1. **A gate commits only the changes it produced**, adding them by path — never `git add -A`. A change it did not make is surfaced, never committed; `/cdd-pre-pr`, which records the tree on entry, skips its commit when the tree was already dirty. Where the project has a check runner the rule can be a gate (§2.14); this repo's is `scripts/staging-check.sh`, which scans its prompts' shell blocks.
-2. **Auto-commits are local — no push.** Two sessions push: `/cdd-process-pr` (§3.8), the one auto-push gate, and `/cdd-pre-pr` (§3.6), which pushes the branch on the human's yes to opening the PR (ADR 0038), or without asking when its PR is already open and nothing is wrong (ADR 0049).
+2. **Auto-commits are local — no push.** Two sessions push: `/cdd-process-pr` (§3.8), under its single up-front checkpoint, and `/cdd-pre-pr` (§3.6), which pushes the branch on the human's yes to opening the PR (ADR 0038), or without asking when its PR is already open and nothing is wrong (ADR 0049).
 3. **Messages follow the project's own commit conventions** from `CLAUDE.md`, including the `Co-Authored-By` trailer.
 4. **Each gate says what it committed** in its closing summary.
 5. **An auto-commit is not a checkpoint.** Local and unpushed is reversible; the six checkpoints (§4) are unchanged by it.

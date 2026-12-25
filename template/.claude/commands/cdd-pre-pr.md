@@ -211,7 +211,7 @@ If the verb is undeclared, exits 3 or fails, read `cdd-state get pr`. A number â
 
 **Update the open PR**, asking nothing:
 
-1. Unless `BODY:` is `unchanged`, run `"$CODE_HOST" pr-edit NN --body "<body>"` with the open PR's number. If it fails, say in one line that the description was not corrected, quoting the adapter's error, and stop this step.
+1. Unless `BODY:` is `unchanged`, run `"$CODE_HOST" pr-edit NN --body '<body>'` with the open PR's number, the text single-quoted so the shell expands nothing in it (`'` inside it as `'\''`). If it fails, say in one line that the description was not corrected, quoting the adapter's error, and stop this step.
 2. Record the partial references and print the `CONFIRM:` lines. Leave the stage as it is.
 
 **Or open the PR:**
@@ -220,7 +220,7 @@ If the verb is undeclared, exits 3 or fails, read `cdd-state get pr`. A number â
 2. Ask **"Go ahead?"** only when a recorded issue would stay open after the merge â€” a `REFS:` entry partial or with `token: none`, or a `CONFIRM:` line saying there is no state record or no usable tracker (ADR 0040); on no, stop, nothing is pushed. If the human reverses a complete/partial call there, re-run `cdd-state partial-refs` with the amended set and swap that reference's body line under the opener's rules: its returned `token` for one now complete, a `Part of` line for one now partial. Otherwise carry on without asking: the first yes covers it.
 3. If `BASE:` says the base is not on the remote, **stop and ask**: push the base branch first, retarget the PR at the default branch, or abort.
 4. Push.
-5. Run `"$CODE_HOST" pr-create --title "<title>" --body "<body>"`, adding `--base "$BASE_BRANCH"` unless `BASE:` is `default`, and print the returned `.url`; the new PR's number is its `.ref`. On any failure, say in one line that the PR was not opened, quoting the adapter's error line (a missing authentication shows here), and never retry another way.
+5. Run `"$CODE_HOST" pr-create --title '<title>' --body '<body>'`, single-quoted as for `pr-edit` above, adding `--base "$BASE_BRANCH"` unless `BASE:` is `default`, and print the returned `.url`; the new PR's number is its `.ref`. On any failure, say in one line that the PR was not opened, quoting the adapter's error line (a missing authentication shows here), and never retry another way.
 6. Advance the task **state record**: `cdd-state set pr_open --pr NN` with the new PR's number.
 
 **Close lines.** The body carries one close line per reference the task was sourced from, except one this PR does only part of. The opener reads the references (`cdd-state get issue_refs`) and phrases each line through the tracker's `issue-close-token`; its definition holds the rules.
