@@ -1,4 +1,4 @@
-# 0048: Update an open PR without asking
+# 0049: Update an open PR without asking
 
 **Status:** Accepted; amends [0038](0038-push-and-prepare-the-pr-in-a-guarded-subagent.md) and [0040](0040-ask-again-at-pr-open-only-when-an-issue-stays-open.md)
 

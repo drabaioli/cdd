@@ -185,7 +185,7 @@ Then advance the task **state record** (advisory): run `cdd-state set checks_pas
 
 ## 11. Open PR (optional)
 
-Opening a PR needs the human's yes; pushing to one already open does not (ADR 0048).
+Opening a PR needs the human's yes; pushing to one already open does not (ADR 0049).
 
 **Find the open PR.** With no `$CODE_HOST`, print `No code-host adapter is installed; run /cdd-retrofit in this project to install one.` and stop this step. Check the adapter now if §0 did not. If `pr-for-branch` is in its `describe.verbs`, run it and keep the newest entry whose `state` is `open`:
 

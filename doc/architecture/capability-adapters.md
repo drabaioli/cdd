@@ -229,7 +229,7 @@ Every PR whose head is the branch, **newest first**; `[]` when there is none, as
 {"ref":"42","url":"https://…"}
 ```
 
-Replaces the PR's whole description with `B`; an empty or missing body is a usage error. The verb is additive: a caller finds it undeclared in `describe.verbs` and leaves the description alone ([ADR 0048](adr/0048-update-an-open-pr-without-asking.md)).
+Replaces the PR's whole description with `B`; an empty or missing body is a usage error. The verb is additive: a caller finds it undeclared in `describe.verbs` and leaves the description alone ([ADR 0049](adr/0049-update-an-open-pr-without-asking.md)).
 
 ### `pr-merged <branch> [--base B]` → object
 

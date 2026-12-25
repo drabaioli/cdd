@@ -1,6 +1,6 @@
 # 0017: Hold the task stage at pr_open once a PR exists
 
-**Status:** Accepted; amended by [0048](0048-update-an-open-pr-without-asking.md) (step 11 updates the open PR)
+**Status:** Accepted; amended by [0049](0049-update-an-open-pr-without-asking.md) (step 11 updates the open PR)
 
 ## Context
 
