@@ -9,6 +9,7 @@
 #   tools/adapters/code-host/gitlab.sh describe
 #   tools/adapters/code-host/gitlab.sh pr-create --title <title> --body <body> [--base <branch>]
 #   tools/adapters/code-host/gitlab.sh pr-for-branch <branch>
+#   tools/adapters/code-host/gitlab.sh pr-edit <pr> --body <body>
 #   tools/adapters/code-host/gitlab.sh pr-comments <pr>
 #   tools/adapters/code-host/gitlab.sh pr-reply <pr> [--to <thread-id>] --body <body>
 #   tools/adapters/code-host/gitlab.sh pr-merged <branch> [--base <branch>]
@@ -46,7 +47,7 @@ PROJECT_PATTERN='^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)+$'
 DEFAULT_URL='https://gitlab.com'
 # `describe` is excluded from this list by the contract: it is mandatory for every
 # adapter, so declaring it would be redundant. GitLab supports the whole contract.
-DECLARED_VERBS='["pr-create","pr-for-branch","pr-comments","pr-reply","pr-merged","default-branch"]'
+DECLARED_VERBS='["pr-create","pr-for-branch","pr-edit","pr-comments","pr-reply","pr-merged","default-branch"]'
 
 err() { printf '%s\n' "$*" >&2; }
 
@@ -249,7 +250,19 @@ verb_pr_for_branch() {
               state_raw: .state,
               url: .web_url,
               head: .source_branch,
-              base: .target_branch }]' "$RESP"
+              base: .target_branch,
+              body: (.description // "") }]' "$RESP"
+}
+
+# --- pr-edit -------------------------------------------------------------------
+# Replaces the MR's description.
+verb_pr_edit() {
+  local pr="$1" body="$2"
+  scratch
+  jq -n --arg body "$body" '{description: $body}' > "$SCRATCH/body.json"
+  gitlab_request PUT "/projects/$PROJECT_ID/merge_requests/$pr" \
+    -H 'Content-Type: application/json' --data-binary @"$SCRATCH/body.json"
+  jq -c '{ref: (.iid | tostring), url: .web_url}' "$RESP"
 }
 
 # --- pr-comments ---------------------------------------------------------------
@@ -387,6 +400,17 @@ case "$VERB" in
     require_backend
     verb_pr_for_branch "$1"
     ;;
+  pr-edit)
+    normalize_pr "${1-}"
+    shift
+    parse_opts "--body" "$@"
+    if (( ! HAVE_BODY )) || [[ -z "$OPT_BODY" ]]; then
+      err "usage: $(basename "$0") pr-edit <pr> --body <body>"
+      exit 2
+    fi
+    require_backend
+    verb_pr_edit "$PR" "$OPT_BODY"
+    ;;
   pr-comments)
     normalize_pr "${1-}"
     [[ $# -eq 1 ]] || { err "pr-comments takes exactly one merge request"; exit 2; }
@@ -418,7 +442,7 @@ case "$VERB" in
     verb_default_branch
     ;;
   ''|-h|--help|help)
-    err "usage: $(basename "$0") <describe|pr-create|pr-for-branch|pr-comments|pr-reply|pr-merged|default-branch> [args...]"
+    err "usage: $(basename "$0") <describe|pr-create|pr-for-branch|pr-edit|pr-comments|pr-reply|pr-merged|default-branch> [args...]"
     exit 2
     ;;
   *)

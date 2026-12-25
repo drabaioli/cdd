@@ -8,6 +8,7 @@
 #   tools/adapters/code-host/github.sh describe
 #   tools/adapters/code-host/github.sh pr-create --title <title> --body <body> [--base <branch>]
 #   tools/adapters/code-host/github.sh pr-for-branch <branch>
+#   tools/adapters/code-host/github.sh pr-edit <pr> --body <body>
 #   tools/adapters/code-host/github.sh pr-comments <pr>
 #   tools/adapters/code-host/github.sh pr-reply <pr> [--to <thread-id>] --body <body>
 #   tools/adapters/code-host/github.sh pr-merged <branch> [--base <branch>]
@@ -34,7 +35,7 @@ CONTRACT_VERSION=1
 BACKEND="github"
 # `describe` is excluded from this list by the contract: it is mandatory for every
 # adapter, so declaring it would be redundant. GitHub supports the whole contract.
-DECLARED_VERBS='["pr-create","pr-for-branch","pr-comments","pr-reply","pr-merged","default-branch"]'
+DECLARED_VERBS='["pr-create","pr-for-branch","pr-edit","pr-comments","pr-reply","pr-merged","default-branch"]'
 
 err() { printf '%s\n' "$*" >&2; }
 
@@ -121,20 +122,34 @@ verb_pr_for_branch() {
   local branch="$1" out
   require_gh
   if ! out="$(gh pr list --head "$branch" --state all \
-                --json number,state,url,headRefName,baseRefName \
+                --json number,state,url,headRefName,baseRefName,body \
                 --jq '[.[] | {
                         ref: (.number|tostring),
                         state: (.state|ascii_downcase),
                         state_raw: .state,
                         url: .url,
                         head: .headRefName,
-                        base: .baseRefName
+                        base: .baseRefName,
+                        body: (.body // "")
                       }]' \
                 2>/dev/null)"; then
     err "could not list GitHub pull requests for branch '$branch' (no access, or the request failed)"
     exit 1
   fi
   printf '%s\n' "$out"
+}
+
+# --- pr-edit -------------------------------------------------------------------
+# Replaces the PR's description. `-f` sends the text as is; `-F` would read `@file`.
+verb_pr_edit() {
+  local pr="$1" body="$2" url
+  require_gh
+  if ! url="$(gh api -X PATCH "repos/{owner}/{repo}/pulls/$pr" \
+                -f body="$body" --jq '.html_url' 2>/dev/null)" || [[ -z "$url" ]]; then
+    err "could not edit GitHub pull request #$pr (no such PR, no access, or the request failed)"
+    exit 1
+  fi
+  printf '{"ref":"%s","url":"%s"}\n' "$pr" "$(json_escape "$url")"
 }
 
 # --- pr-comments ---------------------------------------------------------------
@@ -295,6 +310,16 @@ case "$VERB" in
     [[ $# -eq 1 ]] || { err "pr-for-branch takes exactly one branch"; exit 2; }
     verb_pr_for_branch "$1"
     ;;
+  pr-edit)
+    normalize_pr "${1-}"
+    shift
+    parse_opts "--body" "$@"
+    if (( ! HAVE_BODY )) || [[ -z "$OPT_BODY" ]]; then
+      err "usage: $(basename "$0") pr-edit <pr> --body <body>"
+      exit 2
+    fi
+    verb_pr_edit "$PR" "$OPT_BODY"
+    ;;
   pr-comments)
     normalize_pr "${1-}"
     [[ $# -eq 1 ]] || { err "pr-comments takes exactly one pull request"; exit 2; }
@@ -323,7 +348,7 @@ case "$VERB" in
     verb_default_branch
     ;;
   ''|-h|--help|help)
-    err "usage: $(basename "$0") <describe|pr-create|pr-for-branch|pr-comments|pr-reply|pr-merged|default-branch> [args...]"
+    err "usage: $(basename "$0") <describe|pr-create|pr-for-branch|pr-edit|pr-comments|pr-reply|pr-merged|default-branch> [args...]"
     exit 2
     ;;
   *)

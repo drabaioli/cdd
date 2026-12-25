@@ -1,6 +1,6 @@
 # 0040: Ask again at PR open only when an issue stays open
 
-**Status:** Accepted
+**Status:** Accepted; amended by [0048](0048-update-an-open-pr-without-asking.md) (no second ask when updating)
 
 ## Context
 

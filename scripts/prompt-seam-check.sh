@@ -318,15 +318,17 @@ check_heuristic() {
 }
 
 # --- Check: code-host callers ------------------------------------------------
-# /cdd-pre-pr opens the PR and /cdd-process-pr finds, reads and answers it through the
-# resolved code-host adapter, and with none installed stop or skip with the
-# /cdd-retrofit line (ADR 0012). A one-sided edit that dropped the adapter calls would
-# leave every project unable to open or process a PR — the same class as the
+# /cdd-pre-pr finds, opens and edits the PR and /cdd-process-pr finds, reads and answers
+# it through the resolved code-host adapter, and with none installed stop or skip with
+# the /cdd-retrofit line (ADR 0012). A one-sided edit that dropped the adapter calls would
+# leave every project unable to open, update or process a PR — the same class as the
 # issue-refs seam.
 check_code_host_callers() {
   local process="$REPO_CMDS/cdd-process-pr.md" verb
-  grep -qF -- 'pr-create' "$PRE" \
-    || note "code-host caller broken: $PRE no longer opens the PR through \`pr-create\`"
+  for verb in pr-create pr-for-branch pr-edit; do
+    grep -qF -- "$verb" "$PRE" \
+      || note "code-host caller broken: $PRE no longer calls \`$verb\`"
+  done
   for verb in pr-for-branch pr-comments pr-reply; do
     grep -qF -- "$verb" "$process" \
       || note "code-host caller broken: $process no longer calls \`$verb\`"

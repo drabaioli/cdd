@@ -182,12 +182,12 @@ Authentication is `gh`'s own, untouched: `gh` absent from `PATH`, or `gh auth st
 
 ## The code-host verbs
 
-Seven verbs, of which one (`describe`) is mandatory and the other six are declared per backend. The code host is where PRs and merge state live; its `describe` carries no `ref_pattern` and no `create_target`:
+Eight verbs, of which one (`describe`) is mandatory and the other seven are declared per backend. The code host is where PRs and merge state live; its `describe` carries no `ref_pattern` and no `create_target`:
 
 ```console
 $ .cdd/code-host describe
 {"capability":"code-host","contract":1,"backend":"github",
- "verbs":["pr-create","pr-for-branch","pr-comments","pr-reply","pr-merged","default-branch"]}
+ "verbs":["pr-create","pr-for-branch","pr-edit","pr-comments","pr-reply","pr-merged","default-branch"]}
 ```
 
 | Verb                                         | Replaces today                                               | Caller today                                   |
@@ -195,12 +195,13 @@ $ .cdd/code-host describe
 | `describe`                                   | —                                                            | mandatory                                      |
 | `pr-create --title T --body B [--base B]`    | `/cdd-pre-pr`'s `gh pr create`                               | `/cdd-pre-pr` §11                              |
 | `pr-for-branch <branch>`                     | `gh pr list --head B --state all`, `/cdd-process-pr` §1's `gh pr view` | `cdd-worktree-list`, the `cdd-worktree-resume` picker, `/cdd-process-pr` §1, `/cdd-pre-pr` §11 |
+| `pr-edit <pr> --body B`                      | —                                                            | `/cdd-pre-pr` §11                              |
 | `pr-comments <pr>`                           | `/cdd-process-pr` §2's GraphQL and REST reads                | `/cdd-process-pr` §2–3                         |
 | `pr-reply <pr> [--to <thread-id>] --body B`  | `/cdd-process-pr` §7's replies and `gh pr comment`           | `/cdd-process-pr` §7                           |
 | `pr-merged <branch> [--base B]`              | `gh pr list --state merged` (done), `state == MERGED` (gc)   | `cdd-worktree-done`, `cdd-worktree-gc`         |
 | `default-branch`                             | `git symbolic-ref refs/remotes/origin/HEAD`                  | `cdd-worktree-default-branch`, `/cdd-pre-pr` §0, `/cdd-merge-base` §0 |
 
-Every pinned verb has a caller, so a project on a non-GitHub code host can open and process a PR through CDD via its adapter; with no adapter installed the prompts stop or skip with one line naming `/cdd-retrofit`. `/cdd-process-pr` takes the newest **open** entry of `pr-for-branch`, and when `pr-comments` omits `viewer` it filters nothing on authorship and leaves already-answered threads for its triage checkpoint to drop, rather than asking `gh` who the user is on a system that may not be GitHub.
+Every pinned verb has a caller, so a project on a non-GitHub code host can open, update and process a PR through CDD via its adapter; with no adapter installed the prompts stop or skip with one line naming `/cdd-retrofit`. `/cdd-process-pr` takes the newest **open** entry of `pr-for-branch`, and when `pr-comments` omits `viewer` it filters nothing on authorship and leaves already-answered threads for its triage checkpoint to drop, rather than asking `gh` who the user is on a system that may not be GitHub.
 
 One `gh` call stays direct on purpose: the "file an issue on the CDD repo" offer in `/cdd-pre-pr` §7 and `/cdd-process-pr` §5 is `gh issue create --repo drabaioli/cdd`, because it always targets CDD upstream on GitHub — routing it through the project's tracker adapter would file a CDD bug in the project's own tracker (its Jira, say).
 
@@ -217,10 +218,18 @@ Without `--base`, the backend's default branch is the target.
 ### `pr-for-branch <branch>` → array
 
 ```json
-[ {"ref":"42","state":"merged","state_raw":"MERGED","url":"https://…","head":"my_branch","base":"main"} ]
+[ {"ref":"42","state":"merged","state_raw":"MERGED","url":"https://…","head":"my_branch","base":"main","body":"…"} ]
 ```
 
-Every PR whose head is the branch, **newest first**; `[]` when there is none, as with `issue-list`. `/cdd-pre-pr` §11 asks it before the state record's `pr` when checking for an open PR, since a PR opened by hand never reaches the record (ADR 0017).
+Every PR whose head is the branch, **newest first**; `[]` when there is none, as with `issue-list`. `/cdd-pre-pr` §11 asks it before the state record's `pr` when checking for an open PR, since a PR opened by hand never reaches the record (ADR 0017). `body` is the PR's description, `""` when it has none; it is an additive field, so a caller treats an entry without it as a description it cannot read.
+
+### `pr-edit <pr> --body B` → object
+
+```json
+{"ref":"42","url":"https://…"}
+```
+
+Replaces the PR's whole description with `B`; an empty or missing body is a usage error. The verb is additive: a caller finds it undeclared in `describe.verbs` and leaves the description alone ([ADR 0048](adr/0048-update-an-open-pr-without-asking.md)).
 
 ### `pr-merged <branch> [--base B]` → object
 
@@ -264,7 +273,7 @@ A bare branch name, never `origin/main`.
 
 This repo binds both GitHub adapters to itself by committing `.cdd/code-host` and `.cdd/tracker` as relative symlinks into `tools/adapters/` — dogfooding, and a symlink cannot drift from its target. A downstream project has no `tools/adapters/` of its own, so it binds by a shim onto the machine-global adapter library ([Installing a binding](#installing-a-binding)).
 
-It declares all six verbs. `describe` is a constant — it does not even need git. `pr-for-branch` and `pr-merged` (asked for the PR's `url` too, and `headRefOid` as `head_sha` — the branch head at merge time, not the squash commit) are `gh pr list --head <branch> --state all`, whose order is newest first. `pr-comments` is one GraphQL call (`reviewThreads`, `reviews`, `comments`, and `viewer`), with each thread's `id` taken from its first comment's REST id — the id GitHub's reply endpoint takes. `pr-reply --to` posts to that endpoint; without `--to` it is `gh pr comment`. `default-branch` reads the local `origin/HEAD` first, so on a normal clone it answers offline, and asks `gh repo view` only when `origin/HEAD` is unset — where the helpers' git fallback would guess `main`.
+It declares all seven verbs. `describe` is a constant — it does not even need git. `pr-for-branch` and `pr-merged` (asked for the PR's `url` too, and `headRefOid` as `head_sha` — the branch head at merge time, not the squash commit) are `gh pr list --head <branch> --state all`, whose order is newest first. `pr-edit` is a REST `PATCH` of the pull request. `pr-comments` is one GraphQL call (`reviewThreads`, `reviews`, `comments`, and `viewer`), with each thread's `id` taken from its first comment's REST id — the id GitHub's reply endpoint takes. `pr-reply --to` posts to that endpoint; without `--to` it is `gh pr comment`. `default-branch` reads the local `origin/HEAD` first, so on a normal clone it answers offline, and asks `gh repo view` only when `origin/HEAD` is unset — where the helpers' git fallback would guess `main`.
 
 ## The Jira adapter
 
@@ -331,6 +340,7 @@ A missing variable is exit 4 with one stderr line per variable, after argument v
 - **State.** `opened` and `locked` (an MR mid-merge) are `open`; `closed` and `merged` are themselves.
 - **`pr-create`** opens an MR from the current branch, which must already be pushed; without `--base` the target is the project's default branch, asked of GitLab. An existing open MR for the branch is GitLab's own refusal, exit 1.
 - **`pr-for-branch` / `pr-merged`** list the branch's MRs (into `--base`, if given) newest first. `pr-merged`'s `head_sha` is the MR's `sha`, its source branch's head commit — not `merge_commit_sha` or `squash_commit_sha`.
+- **`pr-edit`** updates the MR's `description`, which is also what `pr-for-branch` returns as `body`.
 - **`pr-comments`** reads the MR's discussions. A threaded discussion is a thread: its `id` is the **discussion id** — the reply target `pr-reply --to` takes — `resolved` is GitLab's flag, and an inline one carries the `path` and `line` of its position (both omitted for a general thread on the overview). A standalone note is a top-level comment; system notes ("added 1 commit") are dropped. `viewer` is the token's user (`/user`), omitted if GitLab does not say. **`outdated` and `reviews` are omitted**: GitLab has no "this hunk no longer applies" flag (a note on an older revision is a different fact), and no review object carrying a body — an approval has none, and a submitted review's summary is an ordinary note, already in `comments`.
 - **`pr-reply`** posts a note in the discussion (with `--to`) or on the MR; `url` is the MR page anchored on it.
 - **`default-branch`** reads the local `origin/HEAD` first, as the GitHub adapter does, and asks GitLab only when it is unset.
@@ -417,4 +427,4 @@ It is **offline by construction**, and backend-neutral: every probe runs with th
 
 Check 3 is only meaningful because of the dispatch-order rule above: an adapter that authenticated before parsing its arguments would exit 4 here for reasons that say nothing about dispatch. Such an adapter is non-conformant by construction, which is why the rule is stated as a rule and not as a hint.
 
-**The shipped code-host adapters' answers.** The same gate also runs `scripts/adapter-answers-assert.sh`, which narrows check 3's limit for the one answer a helper force-deletes on: each shipped code-host adapter's `pr-merged` runs over a stub `gh` or `curl` returning a canned backend response, offline and with the environment scrubbed, and must report `merged`, `ref`, `url` and `head_sha` when merged and none of them otherwise. It is a separate script rather than a check in the checker because it needs each backend's wire format, and the checker stays backend-neutral so a project can point it at its own adapter.
+**The shipped code-host adapters' answers.** The same gate also runs `scripts/adapter-answers-assert.sh`, which narrows check 3's limit for the answer a helper force-deletes on and for the PR description, which is rewritten without asking: each shipped code-host adapter runs over a stub `gh` or `curl` returning a canned backend response, offline and with the environment scrubbed. `pr-merged` must report `merged`, `ref`, `url` and `head_sha` when merged and none of them otherwise; `pr-for-branch` must carry the description as `body`; `pr-edit` must send exactly the text it was given. It is a separate script rather than a check in the checker because it needs each backend's wire format, and the checker stays backend-neutral so a project can point it at its own adapter.
