@@ -132,7 +132,7 @@ pass ".bashrc wired with a single marker-guarded source line"
 # PATH shims: one per worktree command, executable. These are what make the
 # commands resolve in non-interactive shells (Claude Code's Bash tool), where
 # the rc `source` line above never runs.
-for cmd in cdd-worktree cdd-worktree-resume cdd-worktree-list cdd-worktree-done; do
+for cmd in cdd-worktree cdd-worktree-resume cdd-worktree-list cdd-worktree-done cdd-retrofit-at-stop; do
   shim="$FAKE_HOME/.local/bin/$cmd"
   [[ -f "$shim" && -x "$shim" ]] || fail "worktree shim missing/not executable: $shim"
 done

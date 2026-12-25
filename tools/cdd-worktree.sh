@@ -46,7 +46,7 @@
 #
 # The helper is a machine-global toolchain dependency, like git or gh: one install
 # per machine, newest wins, install is idempotent (re-run to upgrade). Its contract
-# with projects is frozen and deliberately tiny -- the five command names below
+# with projects is frozen and deliberately tiny -- the six command names below
 # plus the ~/.cdd/handoffs/<repo>/<branch>.md layout -- so a single current copy
 # stays compatible with every project version. See the process doc section 2.8.
 #
@@ -119,6 +119,14 @@
 #                               scoped-but-unstarted or open-PR one) and is
 #                               dry-run unless --force. Needs a code-host
 #                               adapter declaring pr-merged.
+#
+#   cdd-retrofit-at-stop <target>
+#                           From the CDD repo's main checkout: open
+#                               `claude "/cdd-retrofit <target>"` in a detached CDD
+#                               checkout at the oldest upgrade stop
+#                               (tools/upgrade-stops.txt) the target is not past.
+#                               Reuses a clean checkout already at that stop, and
+#                               prints the command that removes it, never running it.
 #
 # PR lookups go through a code-host capability adapter (.cdd/code-host, then
 # ~/.cdd/adapters/code-host); the default branch falls back to git. With none installed
@@ -581,10 +589,10 @@ cdd-worktree-launcher-check() {
 # name covers the whole install: both helpers and the adapter library ship and install
 # together (ADR 0014). Add a name when a template change starts relying on a helper
 # verb, stage or behaviour an older install lacks, or when an outside consumer does
-# (done-json, for cdd-dash), which then stays out of the template's needs file; never
+# (done-json and retrofit-at-stop, for cdd-dash), which then stays out of the template's needs file; never
 # rename or remove one (ADR 0044, ADR 0046).
 cdd-worktree-features() {
-  printf '%s\n' plan-split done-json
+  printf '%s\n' plan-split done-json retrofit-at-stop
 }
 
 # cdd-worktree-check-needs: compare the features the current worktree's project needs
@@ -1688,6 +1696,102 @@ cdd-worktree-resume() {
   fi
 }
 
+# Open /cdd-retrofit on <target> in a detached CDD checkout at the oldest upgrade stop the
+# target's baseline is not past (process doc §2.20, ADR 0048). Changes no caller cwd.
+cdd-retrofit-at-stop() {
+  if cdd-worktree-reload; then cdd-retrofit-at-stop "$@"; return; fi
+  if [[ $# -eq 1 && ( "$1" == -h || "$1" == --help ) ]]; then
+    echo "usage: cdd-retrofit-at-stop <target>"
+    return 0
+  fi
+  if [[ $# -ne 1 || -z "$1" || "$1" == -* ]]; then
+    echo "usage: cdd-retrofit-at-stop <target>" >&2
+    return 2
+  fi
+  cdd-require cdd-retrofit-at-stop git claude || return 4
+
+  local git_dir common_dir main_path=""
+  git_dir="$(git rev-parse --path-format=absolute --git-dir 2>/dev/null)" || git_dir=""
+  common_dir="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common_dir=""
+  if [[ -n "$git_dir" && "$git_dir" == "$common_dir" ]]; then
+    main_path="$(git rev-parse --show-toplevel 2>/dev/null)" || main_path=""
+  fi
+  local stops_file="$main_path/tools/upgrade-stops.txt"
+  if [[ -z "$main_path" || ! -f "$stops_file" ]]; then
+    echo "Run this from the CDD repo's main checkout." >&2
+    return 1
+  fi
+
+  local target baseline
+  if ! target="$(CDPATH='' cd -- "$1" 2>/dev/null && pwd)"; then
+    echo "Not a directory: $1" >&2
+    return 1
+  fi
+  if [[ ! -f "$target/.claude/cdd-baseline" ]]; then
+    echo "$target has no .claude/cdd-baseline; /cdd-retrofit says how to write one." >&2
+    return 1
+  fi
+  baseline="$(tr -d '[:space:]' < "$target/.claude/cdd-baseline")" || return 1
+  # The pattern also keeps `unknown` or a branch name from resolving as a commit.
+  if ! [[ "$baseline" =~ ^[0-9a-f]{7,40}$ ]] \
+     || ! git -C "$main_path" cat-file -e "$baseline^{commit}" 2>/dev/null; then
+    echo "$target's baseline '$baseline' names no commit in this CDD repo; fetch here, or correct its .claude/cdd-baseline." >&2
+    return 1
+  fi
+
+  local line stop="" err rc
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ -z "$line" || "$line" == \#* ]] && continue
+    rc=0
+    err="$(git -C "$main_path" merge-base --is-ancestor "$line" "$baseline" 2>&1)" || rc=$?
+    (( rc == 0 )) && continue
+    if (( rc != 1 )); then
+      echo "Could not check upgrade stop $line: $err" >&2
+      return 1
+    fi
+    stop="$line"
+    break
+  done < "$stops_file"
+  if [[ -z "$stop" ]]; then
+    echo "$target is past every upgrade stop; run /cdd-retrofit from this checkout."
+    return 0
+  fi
+
+  # Reuse only a detached checkout exactly at the stop, and never one with changes: they
+  # would leak into the template it renders.
+  local checkout="" wt="" head="" dirty
+  while IFS= read -r line; do
+    case "$line" in
+      "worktree "*) wt="${line#worktree }" ;;
+      "HEAD "*) head="${line#HEAD }" ;;
+      detached)
+        if [[ "$head" == "$stop" && "$wt" != "$main_path" && -d "$wt" ]]; then
+          checkout="$wt"
+          break
+        fi ;;
+    esac
+  done < <(git -C "$main_path" worktree list --porcelain)
+  if [[ -n "$checkout" ]]; then
+    dirty="$(git -C "$checkout" status --porcelain)" || return 1
+    if [[ -n "$dirty" ]]; then
+      echo "$checkout has uncommitted changes; clean it or remove it, then rerun." >&2
+      return 1
+    fi
+    echo "Reusing the CDD checkout at upgrade stop ${stop:0:7}: $checkout"
+  else
+    checkout="$(dirname "$main_path")/$(basename "$main_path")-stop-${stop:0:7}"
+    git -C "$main_path" worktree add --detach "$checkout" "$stop" || return 1
+  fi
+
+  # Before the launch: cdd-dash's window closes when claude exits.
+  echo "Once this stop's PR has landed and no other project needs the checkout, remove it with:"
+  printf '  git -C %q worktree remove %q\n' "$main_path" "$checkout"
+  echo "Then rerun /cdd-retrofit from the latest CDD."
+
+  # `claude` stays shadowable and runs without CLAUDE_CODE_CHILD_SESSION, as in cdd-worktree.
+  ( cd "$checkout" && unset CLAUDE_CODE_CHILD_SESSION && claude "/cdd-retrofit $target" )
+}
+
 # Whether the helpers under <tools-dir> differ from the install: returns 0 iff any of its
 # cdd-worktree.sh, cdd-state.sh or adapters/*/*.sh (those present) is not byte-identical
 # to its counterpart under ~/.cdd/tools/ — a missing counterpart counts as different.
@@ -1968,8 +2072,8 @@ exit 1
 SHIM
     chmod +x "$bin_dir/$cmd"
   done
-  # These two change no cwd, so they get a real source+dispatch shim.
-  for cmd in cdd-worktree-list cdd-worktree-gc; do
+  # These three change no cwd, so they get a real source+dispatch shim.
+  for cmd in cdd-worktree-list cdd-worktree-gc cdd-retrofit-at-stop; do
     cat > "$bin_dir/$cmd" <<SHIM
 #!/usr/bin/env bash
 # Managed by cdd-worktree.sh install — PATH entry point so this command resolves
@@ -1992,7 +2096,7 @@ $cmd "\$@"
 SHIM
     chmod +x "$bin_dir/$cmd"
   done
-  echo "Installed PATH shims in $bin_dir: cdd-worktree-list, cdd-worktree-gc (dispatch); cdd-worktree, cdd-worktree-resume, cdd-worktree-done (refuse-if-unsourced)"
+  echo "Installed PATH shims in $bin_dir: cdd-worktree-list, cdd-worktree-gc, cdd-retrofit-at-stop (dispatch); cdd-worktree, cdd-worktree-resume, cdd-worktree-done (refuse-if-unsourced)"
   case ":$PATH:" in
     *":$bin_dir:"*) ;;
     *) echo "Note: $bin_dir is not on your PATH; add it so the cdd-worktree* commands resolve everywhere." >&2 ;;
