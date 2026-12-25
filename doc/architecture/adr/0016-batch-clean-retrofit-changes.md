@@ -1,6 +1,6 @@
 # 0016: Apply clean retrofit changes as one approved batch
 
-**Status:** Accepted; partially superseded by [0027](0027-ask-retrofit-only-what-decides.md) (CDD's own sections of a project's `CLAUDE.md` are compared like a CDD-managed file)
+**Status:** Accepted; partially superseded by [0027](0027-ask-retrofit-only-what-decides.md) (CDD's own sections of a project's `CLAUDE.md` are compared like a CDD-managed file) and by [0047](0047-apply-retrofit-changes-then-flag.md) (no batch approval; an item with a clear recommendation is applied and flagged)
 
 ## Context
 
