@@ -107,7 +107,7 @@ GATES=(
   "state-extension|jq|extension fields on the state record: unknown top-level keys survive every write"
   "state-stage|jq|the PR floor: once a PR is recorded, cdd-state set never drops the stage below pr_open"
   "state-list|jq|cdd-state list --json: every record listed, bad ones marked not dropped; read-only, no git repo needed"
-  "adapter-conformance|jq|the shipped capability adapters (tracker, code-host) against their contracts, and the code-host adapters' pr-merged answers (offline)"
+  "adapter-conformance|jq|the shipped capability adapters (tracker, code-host) against their contracts, and the code-host adapters' pr-merged, pr-for-branch and pr-edit answers (offline)"
   "adapter-conformance-contract|jq|the conformance checker's own contract (mutation-tested)"
   "code-host-ladder|jq|code-host resolution: missing, broken and working adapters at every helper call site"
   "issue-close|jq|post-merge issue close from cdd-worktree-done and cdd-worktree-gc"

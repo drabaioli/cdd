@@ -32,8 +32,8 @@
 #      /cdd-small-change while still routing the launch path to it.
 #   9. Eligibility heuristic   — cdd-small-change.md restates the lane heuristic in
 #      words of its own instead of the pinned sentence.
-#  10. Code-host callers     — cdd-process-pr.md stops naming `pr-comments`, as an edit
-#      that dropped the adapter path would.
+#  10. Code-host callers     — two cases: cdd-process-pr.md stops naming `pr-comments`,
+#      and cdd-pre-pr.md `pr-edit`, as an edit that dropped the adapter path would.
 #  11. Retrofit task record  — cdd-retrofit.md goes back to recommending
 #      `git worktree remove`, as an edit reverting the cleanup advice would.
 #  12. Extension points      — four cases: a template command stops naming its extension
@@ -300,6 +300,12 @@ fresh_sandbox
 sandbox_sed 's/pr-comments/pr-xomments/g' "$CMDS/cdd-process-pr.md"
 expect_fail "check 10 catches a code-host caller that stopped naming its verb" \
   "no longer calls \`pr-comments\`"
+
+# The same for the description edit in cdd-pre-pr.md.
+fresh_sandbox
+sandbox_sed 's/pr-edit/pr-xdit/g' "$CMDS/cdd-pre-pr.md"
+expect_fail "check 10 catches a pre-PR command that stopped editing the open PR" \
+  "no longer calls \`pr-edit\`"
 
 # --- Check 11: retrofit task record -------------------------------------------
 # Revert the cleanup advice only, leaving the seed and the stage write in place: the

@@ -70,6 +70,7 @@ for cmd in \
   'cdd-state partial-refs 1' \
   'cdd-state set pr_open --pr 1' \
   '.cdd/code-host pr-create --title t --body b' \
+  '.cdd/code-host pr-edit 42 --body b' \
   '.cdd/tracker issue-comment 1 x' \
   'rm -r x' \
   'git symbolic-ref HEAD refs/heads/x' \

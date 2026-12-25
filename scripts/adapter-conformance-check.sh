@@ -151,7 +151,7 @@ case "$CAPABILITY" in
     BACKEND_PROBE=(issue-list)
     ;;
   code-host)
-    CONTRACT_VERBS='["pr-create","pr-for-branch","pr-comments","pr-reply","pr-merged","default-branch"]'
+    CONTRACT_VERBS='["pr-create","pr-for-branch","pr-edit","pr-comments","pr-reply","pr-merged","default-branch"]'
     USAGE_PROBE=(pr-merged)
     BACKEND_PROBE=(pr-for-branch some-branch)
     ;;
