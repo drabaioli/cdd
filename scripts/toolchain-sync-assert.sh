@@ -23,7 +23,7 @@
 #      unreachable -> one line, exit 1, nothing changed. Run from the installed copy it
 #      overwrites, so it also pins that bash never reads past the dispatch afterwards.
 #  9b. a fresh HOME holding only a curled cdd-worktree.sh: update is the first install —
-#      "Installed", both helpers, the adapter library, both rc blocks, all six shims
+#      "Installed", both helpers, the adapter library, both rc blocks, all seven shims
 # cdd-state's loud failures:
 #  10. an unknown verb and an invalid stage still exit 2, and name the update command
 #
@@ -310,10 +310,10 @@ shopt -u nullglob
 for m in "CDD worktree helper (managed by cdd-worktree.sh install) BEGIN" "CDD state helper (managed by cdd-state.sh install) BEGIN"; do
   [[ "$(grep -cF "$m" "$FRESH/.bashrc")" -eq 1 ]] || fail "update on a fresh HOME: expected one '$m' block in .bashrc"
 done
-for c in cdd-worktree cdd-worktree-resume cdd-worktree-done cdd-worktree-list cdd-worktree-gc cdd-state; do
+for c in cdd-worktree cdd-worktree-resume cdd-worktree-done cdd-worktree-list cdd-worktree-gc cdd-retrofit-at-stop cdd-state; do
   [[ -x "$FRESH/.local/bin/$c" ]] || fail "update on a fresh HOME did not write the $c shim"
 done
-pass "update on a fresh HOME with only the curled script installs both helpers, the library, both rc blocks and all six shims"
+pass "update on a fresh HOME with only the curled script installs both helpers, the library, both rc blocks and all seven shims"
 
 # --- 10. cdd-state's loud failures name the update command -------------------------
 state_fails() {  # state_fails <cdd-state arg>...

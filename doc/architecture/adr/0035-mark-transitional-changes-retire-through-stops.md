@@ -1,6 +1,6 @@
 # 0035: Mark transitional changes; retire them through upgrade stops
 
-**Status:** Accepted
+**Status:** Accepted; amended by [0048](0048-publish-upgrade-stops-and-open-them-with-a-helper.md) (where the stops are listed, and the route through one)
 
 ## Context
 

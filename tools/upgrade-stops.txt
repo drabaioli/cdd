@@ -1,0 +1,10 @@
+# CDD's upgrade stops (process doc §2.20): the only copy of the list. Read by /cdd-retrofit,
+# cdd-retrofit-at-stop and cdd-dash.
+#
+# One full 40-character lowercase commit SHA per line, oldest first. Blank lines and lines
+# starting with # are ignored. The comments above a stop say what it retires.
+
+# Retires #148 the fourth verdict; #166 the upgrade-path `list`-mode and practices-gate
+# proposals; #93 the legacy-token and template-rename rows; #90 the plan/implement split's
+# `CLAUDE.md` Workflow edit. Removed in #148, #166, #93, #90.
+287ad438848a16e9c63f0e57d1097fb55de1d89b

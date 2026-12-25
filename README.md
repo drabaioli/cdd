@@ -104,7 +104,7 @@ CDD ships ten slash commands, all prefixed `cdd-` so they autocomplete as a grou
 | `/cdd‑retrofit` | Install or upgrade CDD in an existing project. |
 | `/cdd‑quick‑create` | Produce a one-off self-contained deliverable (script + README), no project substrate. |
 
-`cdd-worktree` (and its companions `cdd-worktree-done`, `cdd-worktree-list`, `cdd-worktree-resume`, and `cdd-worktree-gc`) is a **shell helper**, not a slash command. It ships with the task-state helper `cdd-state` as the CDD helpers — project-independent scripts, a machine-global toolchain dependency like `git` or `gh` — that you install once, with one command, and that then work in every CDD project. From a CDD repo checkout: `tools/cdd-worktree.sh install`. On a fresh machine with only a downstream project (no CDD repo), fetch the one script and let `update` install everything:
+`cdd-worktree` (and its companions `cdd-worktree-done`, `cdd-worktree-list`, `cdd-worktree-resume`, `cdd-worktree-gc`, and `cdd-retrofit-at-stop`) is a **shell helper**, not a slash command. It ships with the task-state helper `cdd-state` as the CDD helpers — project-independent scripts, a machine-global toolchain dependency like `git` or `gh` — that you install once, with one command, and that then work in every CDD project. From a CDD repo checkout: `tools/cdd-worktree.sh install`. On a fresh machine with only a downstream project (no CDD repo), fetch the one script and let `update` install everything:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/drabaioli/cdd/main/tools/cdd-worktree.sh \

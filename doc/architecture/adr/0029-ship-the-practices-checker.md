@@ -1,6 +1,6 @@
 # 0029: Ship the practices checker
 
-**Status:** Accepted; partially superseded by [0037](0037-declare-the-first-upgrade-stop.md) (the upgrade-path `list`-mode and practices-gate proposals retired)
+**Status:** Accepted; partially superseded by [0037](0037-declare-the-first-upgrade-stop.md) (the upgrade-path `list`-mode and practices-gate proposals retired) and by [0047](0047-apply-retrofit-changes-then-flag.md) (install mode adds the `list` mode and flags it)
 
 ## Context
 
