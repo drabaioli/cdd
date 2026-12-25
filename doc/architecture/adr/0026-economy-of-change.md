@@ -48,7 +48,8 @@ this repo's own file. So the `cdd-worktree-gc` bullet (#53) never reached the te
 6. **A new ADR is only for a significant decision no existing ADR covers**; a refinement amends the
    existing one in place, with a dated Status note, and a small choice gets none (process doc §2.3).
    The reader then finds the whole current decision in one file, and git keeps the old text. A
-   reversal still gets a new ADR, so the rejected decision stays readable beside its replacement.
+   significant decision that reverses or replaces all or part of an ADR still gets a new one, so
+   the rejected decision stays readable beside its replacement.
 
 ## Rejected alternatives
 
