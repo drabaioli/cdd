@@ -186,6 +186,14 @@ grep -qE "^$SCOPED .* not started here$" <<<"$out" \
   || fail "list should show the scoped task as not started here. Output:\n$out"
 pass "list points to gc for a merged task, shows a scoped one as not started here"
 
+# A merged task whose local branch remains has no worktree to run cdd-worktree-done from.
+git -C "$WORK/machine" branch -q "$MERGED" "origin/$MERGED"
+out="$(run_list 2>&1)" || fail "cdd-worktree-list exited non-zero"
+grep -qE "^$MERGED .* merged, run cdd-worktree-gc$" <<<"$out" \
+  || fail "list should point to gc for a merged task with a branch but no worktree. Output:\n$out"
+git -C "$WORK/machine" branch -q -D "$MERGED"
+pass "list points to gc for a merged task whose branch remains without a worktree"
+
 # 1. Dry-run: merged -> "would remove", scoped -> "keep", and nothing deleted.
 out="$(run_gc 2>&1)" || fail "gc dry-run exited non-zero"
 grep -q "reap  $MERGED (MERGED): would remove" <<<"$out" \

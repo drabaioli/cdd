@@ -1082,14 +1082,10 @@ cdd-worktree-list() {
     fi
     [[ -n "$pr_line" ]] && pr="$pr_line"
 
-    if [[ "$wt" == "no" && "$br" == "no" ]]; then
-      if [[ "$pr" == *MERGED* ]]; then
-        status="merged, run cdd-worktree-gc"
-      else
-        status="not started here"
-      fi
-    elif [[ "$pr" == *MERGED* && "$wt" == "no" ]]; then
-      status="merged, run cdd-worktree-done from worktree (or rm handoff)"
+    if [[ "$pr" == *MERGED* && "$wt" == "no" ]]; then
+      status="merged, run cdd-worktree-gc"
+    elif [[ "$wt" == "no" && "$br" == "no" ]]; then
+      status="not started here"
     elif [[ "$wt" == "yes" ]]; then
       status="active"
     else
