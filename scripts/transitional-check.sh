@@ -2,15 +2,14 @@
 # Transitional markers: every transitional piece names its removal issue (process doc §2.20).
 #
 # A transitional piece is marked once, on the part that goes, with TRANSITIONAL(#<issue>), so
-# `git grep` lists every site one removal touches. This gate holds the format, offline and
-# deterministic (ADR 0002): it cannot ask the tracker whether the issue is open — this repo's
-# /cdd-pre-pr extension does that for a marker a branch adds. Why markers and upgrade stops:
-# ADR 0035.
+# `git grep` lists every site one removal touches (ADR 0035). This gate holds the format only:
+# it is offline (ADR 0002), so whether the issue is open is asked by this repo's /cdd-pre-pr
+# extension.
 #
-# Rules, over tracked text files (ADRs are record, not sites, so they are out of scope):
+# Rules, over tracked text files except the ADRs, which are record:
 #   1. every TRANSITIONAL token is a numbered marker, or one of the two forms the docs use to
 #      describe it: the <issue> placeholder and the [0-9]* pattern that lists the markers;
-#   2. the retired seam token (the old wording the marker replaced) appears nowhere;
+#   2. the retired seam token appears nowhere;
 #   3. no marker under template/ — transitional pieces live only in CDD-repo-only files;
 #   4. in .claude/commands/ and tools/, where pieces are added, a line saying "transitional" in
 #      any case carries a numbered marker.
@@ -22,8 +21,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
 # Reads "path:line:text" lines on stdin and prints "path:line: <rule>" for each violation. The
-# single place the rules are expressed, so the self-check below exercises the same code path
-# the real scan does.
+# self-check below goes through it too.
 violations() {
   awk '{
     path = $0; sub(/:.*/, "", path)
@@ -41,9 +39,8 @@ violations() {
   }'
 }
 
-# A guard proven only to pass is indistinguishable from one that stopped working, so prove each
-# rule still bites before trusting a clean run: the three valid forms must pass, and each bad
-# fixture must yield exactly its own rule.
+# Prove each rule still bites before trusting a clean run: the three valid forms must pass, and
+# each bad fixture must yield exactly its own rule.
 self_check() {
   local got want
   got="$(printf '%s\n' \

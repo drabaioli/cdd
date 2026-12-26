@@ -1,15 +1,13 @@
 #!/usr/bin/env bash
 # The shipped contract checker's own contract (template/scripts/practices-check.sh; process
-# doc §2.12, ADR 0029): this repo's scripts/practices-check.sh is identical to it, how it is
-# invoked, how it fails, and that a bootstrapped tree carries it. Its scan rules prove
-# themselves on every run (its self-check); this covers the rest.
+# doc §2.12, ADR 0029): this repo's copy is identical to it, how it is invoked, how it fails,
+# and that a bootstrapped tree carries it. Its scan rules prove themselves on every run.
 #
-# Each case runs a copy of the checker in its own sandbox tree, against a fixture contract
-# and a stub runner whose `list` mode the case controls.
+# Each case runs a copy of the checker in its own sandbox tree, against a fixture contract and
+# a stub runner whose `list` mode the case controls.
 #
 # Usage: scripts/practices-check-assert.sh
-# Takes no arguments. Requires jq (the bootstrap script refuses without it); a missing jq is
-# a failure, never a skip.
+# Requires jq (the bootstrap script refuses without it); a missing jq fails, never skips.
 
 set -euo pipefail
 

@@ -1,27 +1,21 @@
 #!/usr/bin/env bash
-# Dependency-posture check: every external tool CDD's shipped scripts probe for declares
-# which posture it has, and the copies that must agree do (process doc §2.18, ADR 0019).
+# Dependency-posture check: every external tool CDD's shipped scripts probe for declares its
+# posture, and the copies that must agree do (process doc §2.18, ADR 0019).
 #
-# Rules, each reporting every violation (not fail-fast within the gate):
-#   - tag:       every non-comment line under tools/ (tools/*.sh, tools/adapters/*/*.sh)
-#                that contains `command -v` ends with `# posture: <p>`, where <p> is
-#                required, per-adapter or silent-equivalent. The tag is what makes a new
-#                probe's posture a decision instead of an accident; the per-tool
-#                assignment lives in doc/knowledge_base/engineering-practices.md.
+# Rules, each reporting every violation:
+#   - tag:       every non-comment line under tools/ that contains `command -v` ends with
+#                `# posture: <p>`, where <p> is required, per-adapter or silent-equivalent.
+#                The per-tool assignment lives in doc/knowledge_base/engineering-practices.md.
 #   - helpers:   the required-tools block (between `# --- CDD required tools BEGIN` and
 #                `# --- CDD required tools END ---`) is present once and identical in
-#                tools/cdd-state.sh and tools/cdd-worktree.sh. Both files define the same
-#                function names, so a shell that sources both keeps whichever came last;
-#                identical bodies make that harmless.
+#                tools/cdd-state.sh and tools/cdd-worktree.sh. Both define the same function
+#                names, and a shell that sources both keeps whichever came last.
 #   - installer: scripts/install-deps.sh and template/scripts/install-deps.sh are identical
 #                once their project blocks (`# --- project tools BEGIN` .. `# --- project
 #                tools END ---`, inclusive) are removed, and each carries both markers once.
-#                The part outside the block is CDD's; this repo's copy must not drift from
-#                what the template ships.
 #
-# A whole-line comment is never a finding. The rules prove themselves before the scan, the
-# portability-check precedent: fixtures run through the real check functions must be
-# reported (or accepted) as expected, so a rule that rotted cannot report "clean".
+# The rules prove themselves before the scan (self_check), so a rotted one cannot report
+# "clean".
 #
 # Usage: scripts/posture-check.sh   (exit 0 clean, 1 findings)
 set -euo pipefail

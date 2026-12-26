@@ -1,169 +1,102 @@
 #!/usr/bin/env bash
-# CDD worktree helpers — one shared, project-independent helper for every CDD project.
+# CDD worktree helpers: one shared, project-independent helper for every CDD project.
+# Mechanics and reasons: doc/architecture/shell-helpers.md.
 #
-# This single script is canonical: there is no per-project copy. The functions
-# are fully repo-agnostic (repo name, default branch, and handoff dir are derived
-# at runtime), so the same `cdd-worktree*` commands work in any CDD project.
-#
-# Install once (issue #18) — copies this script to a stable home that does NOT
-# depend on a live CDD checkout, and wires your shell to source it:
+# Install once per machine; re-run to upgrade:
 #
 #   tools/cdd-worktree.sh install
 #
-# It also installs the task-state helper (cdd-state.sh) from beside it (issue #150),
-# so this one command installs both helpers.
-#
-# On a machine without a CDD checkout (a fresh machine with only a downstream CDD
-# project), fetch the canonical script to its home and let `update` do the install:
+# It also installs the task-state helper (cdd-state.sh) and the capability adapters
+# (adapters/, ADR 0011) from beside it. Without a CDD checkout, fetch this one file and
+# let `update` do the install:
 #
 #   curl -fsSL https://raw.githubusercontent.com/drabaioli/cdd/main/tools/cdd-worktree.sh \
 #     --create-dirs -o ~/.cdd/tools/cdd-worktree.sh \
 #     && bash ~/.cdd/tools/cdd-worktree.sh update
 #
-# `update`, not `install`: a lone curled file has nothing beside it to install, and
-# `update` fetches upstream tools/ and installs from it. (It must land on disk first;
-# `curl ... | bash` won't work because install copies itself from its own file path,
-# which a piped stdin does not provide.)
+# `update`, not `install`: a lone curled file has nothing beside it to install. Not
+# `curl ... | bash`: install copies itself from its own file path, which a pipe lacks.
 #
-# Either form copies the helpers to ~/.cdd/tools/, appends marker-guarded source
-# lines to ~/.bashrc and ~/.zshrc (idempotent), and migrates any handoffs from the
-# old ~/.claude-handoffs/ location. After installing, open a new shell; the CDD
-# clone can then disappear and the commands still work.
+# Either form copies the helpers to ~/.cdd/tools/ and sources them from ~/.bashrc and
+# ~/.zshrc. Open a new shell afterwards; the CDD clone is no longer needed.
 #
-# Install also copies the shipped capability adapters (tools/adapters/<cap>/<backend>.sh)
-# from beside it to ~/.cdd/tools/adapters/ -- a library the committed .cdd/<cap>
-# bindings exec, never a resolution-ladder rung (ADR 0011).
-#
-# Staying current (ADR 0014): run from a CDD git checkout, install also writes a
-# post-merge + post-rewrite hook into it, so a pull that lands on its default branch
-# with different helpers reinstalls them (`cdd-worktree.sh sync`, one line). Without a
-# checkout, update on demand from upstream main (both helpers and the adapter library):
+# Staying current (ADR 0014): install from a CDD git checkout also hooks it, so a pull of
+# its default branch reinstalls changed helpers (`cdd-worktree.sh sync`). Without one, run
 #
 #   bash ~/.cdd/tools/cdd-worktree.sh update
 #
-# A shell that sourced the helpers before a reinstall re-sources them on its next
-# cdd-worktree* call (cdd-worktree-reload), silently.
-#
-# The helper is a machine-global toolchain dependency, like git or gh: one install
-# per machine, newest wins, install is idempotent (re-run to upgrade). Its contract
-# with projects is frozen and deliberately tiny -- the six command names below
-# plus the ~/.cdd/handoffs/<repo>/<branch>.md layout -- so a single current copy
-# stays compatible with every project version. See the process doc section 2.8.
+# The contract with projects is frozen, so one current copy serves every project version:
+# the command names below plus the ~/.cdd/handoffs/<repo>/<branch>.md layout (process doc
+# §2.8).
 #
 # Provides (when sourced):
 #   cdd-worktree <branch> [--no-launch | --launch <cmd>]
-#                           Create a new worktree for <branch> and launch
-#                               `claude` in it with the suggested first prompt
-#                               already submitted. Requires a
-#                               handoff file at
-#                               ~/.cdd/handoffs/<repo-name>/<branch>.md (run
-#                               /cdd-next-step first). Run from the main worktree.
-#                               --no-launch creates the worktree and cds into it,
-#                               launches nothing, and ends stdout with
-#                               `worktree: <abs path>` and `next: <command>`
-#                               (`next:` alone when there is no single one).
-#                               --launch <cmd> runs <cmd> in place of `claude`
-#                               with the same arguments; <cmd> is split on
-#                               whitespace, with no quoting.
+#       Create a worktree for <branch> and launch `claude` in it with the first prompt
+#       already submitted. Needs the handoff ~/.cdd/handoffs/<repo-name>/<branch>.md (run
+#       /cdd-next-step first). Run from the main worktree.
+#       --no-launch cds into the worktree, launches nothing, and ends stdout with
+#       `worktree: <abs path>` and `next: <command>` (`next:` alone when there is no
+#       single one). --launch <cmd> runs <cmd> in place of `claude` with the same
+#       arguments; <cmd> is split on whitespace, with no quoting.
 #
 #   cdd-worktree-done [--non-interactive] [--json]
-#                           After the feature branch has landed (or you've
-#                               decided to abandon it), run this from the
-#                               feature worktree to: cd to the main worktree,
-#                               pull, remove the feature worktree (handling
-#                               root-owned build artefacts via sudo, with
-#                               confirmation), resolve the branch (safe-delete
-#                               if merged, force-delete if squash-merged on
-#                               the code host, otherwise prompt), close the
-#                               issues recorded on the task's state record once a
-#                               merged PR is confirmed (via the tracker adapter;
-#                               a partial one stays open and only gets the merged
-#                               PR linked), and delete the handoff file iff the branch was
-#                               deleted and every close succeeded.
-#                               --non-interactive never prompts or runs sudo: a
-#                               case that would ask stops with a reason instead.
-#                               --json implies it and prints one JSON object on
-#                               stdout, everything else on stderr. See
-#                               shell-helpers.md, "Unattended".
+#       Run from the feature worktree once its branch has landed, or to abandon it: cd to
+#       the main worktree, pull, close the task's recorded issues once a merged PR is
+#       confirmed (a partial one stays open and only gets the PR linked), remove the
+#       worktree (sudo, with confirmation, for root-owned files), and delete the branch
+#       (prompting when it is not known to be merged). The handoff goes only if the branch
+#       was deleted and every close succeeded.
+#       --non-interactive never prompts or runs sudo: a case that would ask stops with a
+#       reason. --json implies it and prints one JSON object on stdout, everything else on
+#       stderr. See shell-helpers.md, "Unattended".
 #
-#   cdd-worktree-list       List all active handoffs in ~/.cdd/handoffs/<repo-name>/
-#                               with worktree / branch / PR status. One with no
-#                               branch and no worktree is a task not started
-#                               here, or, once its PR has merged, one for
-#                               cdd-worktree-gc to clean up.
+#   cdd-worktree-list
+#       List this repo's handoffs with worktree / branch / PR status.
 #
 #   cdd-worktree-resume [<branch>] [--no-launch | --launch [<cmd>]]
-#                           Pick up a task started on another machine: recreate
-#                               a worktree tracking an EXISTING remote branch
-#                               (no handoff required) and cd into it, ready for
-#                               you to run /cdd-implement (a task parked at
-#                               plan_written), or /cdd-process-pr,
-#                               /cdd-merge-base, or /cdd-pre-pr. With no
-#                               branch, lists remote feature branches not
-#                               already checked out and prompts for one. Run
-#                               from the main worktree. Launches nothing by
-#                               default; --no-launch prints the same two lines as
-#                               cdd-worktree's; --launch [<cmd>] runs <cmd>
-#                               (default `claude`) with the next command when it
-#                               is unique, else with none. The branch comes
-#                               before --launch.
+#       Pick up a task started on another machine: create a worktree tracking an EXISTING
+#       remote branch (no handoff needed), cd into it and print the next command. With no
+#       branch, list the remote feature branches not checked out here and prompt for one.
+#       Run from the main worktree. Launches nothing by default; --no-launch prints the
+#       same two lines as cdd-worktree's; --launch [<cmd>] runs <cmd> (default `claude`)
+#       with the next command when it is unique, else with none. The branch comes before
+#       --launch.
 #
 #   cdd-worktree-gc [--force]
-#                           Reap the artifacts of FINISHED tasks: the local
-#                               handoff + state record and the remote sync ref
-#                               (refs/cdd/<branch>) for any task whose PR has
-#                               merged, first closing the issues its state
-#                               record lists (the backstop for done's close; a
-#                               partial one stays open, merged PR linked).
-#                               Conservative — reaps only merged tasks (never a
-#                               scoped-but-unstarted or open-PR one) and is
-#                               dry-run unless --force. Needs a code-host
-#                               adapter declaring pr-merged.
+#       Reap the local files and the remote refs/cdd/<branch> of every task whose PR has
+#       merged, first closing its recorded issues as cdd-worktree-done does. Dry-run
+#       unless --force. Needs a code-host adapter declaring pr-merged.
 #
 #   cdd-retrofit-at-stop <target>
-#                           From the CDD repo's main checkout: open
-#                               `claude "/cdd-retrofit <target>"` in a detached CDD
-#                               checkout at the oldest upgrade stop
-#                               (tools/upgrade-stops.txt) the target is not past.
-#                               Reuses a clean checkout already at that stop, and
-#                               prints the command that removes it, never running it.
+#       From the CDD repo's main checkout: open `claude "/cdd-retrofit <target>"` in a
+#       detached CDD checkout at the oldest upgrade stop (tools/upgrade-stops.txt) the
+#       target is not past. Reuses a clean checkout already at that stop, and prints the
+#       command that removes it, never running it.
 #
-# PR lookups go through a code-host capability adapter (.cdd/code-host, then
-# ~/.cdd/adapters/code-host); the default branch falls back to git. With none installed
-# the PR-dependent steps skip with one line naming /cdd-retrofit (ADR 0012), and an
-# installed-but-broken adapter stops the command that needs it (ADR 0010). See
-# shell-helpers.md, "Code-host resolution".
-# The post-merge issue close in done / gc resolves the tracker adapter the same way,
-# only for a task that recorded issue refs. See shell-helpers.md, "Tracker resolution".
+# PR lookups go through a code-host adapter and the issue close through a tracker adapter
+# (.cdd/<capability>, then ~/.cdd/adapters/<capability>). With none installed those steps
+# skip with one line (ADR 0012); a broken one stops the command that needs it (ADR 0010).
 
-# Needs bash >= 4 (mapfile, local -A, ${var,,}). On bash 3.2 — stock macOS — the
-# functions below would define fine and then fail mid-command, after side effects, so
-# refuse up front: sourced, return before defining anything (the dispatching shims then
-# report the missing function); executed, exit before install writes anything. Itself
-# parseable by bash 3.2. Another shell (zsh) has no BASH_VERSION and is left as it was.
+# Needs bash >= 4 (mapfile, local -A, ${var,,}). On bash 3.2 (stock macOS) the functions
+# would define fine and then fail mid-command, after side effects, so refuse up front. This
+# guard must itself parse under bash 3.2. zsh has no BASH_VERSION and passes.
 if [[ -n "${BASH_VERSION:-}" ]] && (( BASH_VERSINFO[0] < 4 )); then
   echo "cdd-worktree.sh: bash >= 4 required (found $BASH_VERSION); on macOS: brew install bash" >&2
   # shellcheck disable=SC2317  # the exit runs when executed rather than sourced
   return 1 2>/dev/null || exit 1
 fi
 
-# Self-reload bookkeeping (bash only, like the guard above): the absolute path this file
-# was sourced from and its cksum at that moment. A long-lived shell keeps the functions
-# it sourced, so after a reinstall each public command re-sources the file and
-# re-dispatches (cdd-worktree-reload). -f, not -e: a file sourced from a pipe has no
-# stable path to come back to.
+# Self-reload bookkeeping (bash only): the path this file was sourced from and its cksum
+# then, for cdd-worktree-reload. -f, not -e: a file sourced from a pipe has no stable path.
 if [[ -n "${BASH_VERSION:-}" && -f "${BASH_SOURCE[0]:-}" ]]; then
   _CDD_WORKTREE_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
   _CDD_WORKTREE_SUM="$(cksum <"$_CDD_WORKTREE_FILE" 2>/dev/null)" || true
 fi
 
-# Re-source this file when it changed on disk since this shell sourced it (a reinstall),
-# so an open shell runs current code. Returns 0 when it reloaded — the caller then
-# re-dispatches to the fresh definition — and 1 when nothing changed or this shell has
-# no recorded source (zsh, a PATH shim's fresh source never differs). The new sum is
-# recorded BEFORE the source, so even a file without this bookkeeping cannot loop. Bash
-# runs the caller's in-flight (old) body to completion, so the re-dispatch happens in
-# the same shell and a `cd` still reaches it. Silent.
+# Re-source this file when it changed on disk since this shell sourced it. Returns 0 when it
+# reloaded (the caller re-dispatches), else 1. The new sum is recorded BEFORE the source, so
+# it cannot loop. Bash runs the caller's old body to completion, so the re-dispatch happens
+# in the same shell and a `cd` still reaches it.
 cdd-worktree-reload() {
   local sum
   [[ -n "${_CDD_WORKTREE_FILE:-}" && -f "$_CDD_WORKTREE_FILE" ]] || return 1
@@ -176,9 +109,8 @@ cdd-worktree-reload() {
 
 # --- CDD required tools BEGIN (identical in cdd-state.sh and cdd-worktree.sh; the posture gate diffs them) ---
 # CDD's required tools (process doc §2.18): a missing one stops the command, before any
-# side effect, with exit 4 and one line naming it and how to install it. Both helpers
-# define these same functions with the same bodies, so whichever file a shell sourced
-# last, the definition is the same one.
+# side effect, with exit 4. A shell that sources both helpers keeps the last definition,
+# so the bodies must stay identical.
 
 # cdd-require-hint <tool>: how to install one required tool, on one line.
 cdd-require-hint() {
@@ -191,9 +123,8 @@ cdd-require-hint() {
   esac
 }
 
-# cdd-require <prog> <tool>...: return 4 after one stderr line per missing tool (all of
-# them, so one run lists everything), 0 when every one is present. The `bash` pseudo-tool
-# means the bash on PATH reports major version >= 4: the shims run `#!/usr/bin/env bash`.
+# cdd-require <prog> <tool>...: return 4 after one stderr line per missing tool, else 0.
+# `bash` means the bash on PATH is >= 4: the shims run `#!/usr/bin/env bash`.
 cdd-require() {
   local prog="$1" tool v missing=0
   shift
@@ -217,22 +148,19 @@ cdd-require() {
 }
 # --- CDD required tools END ---
 
-# Resolve the capability adapter for <capability> down the ladder: the project's
-# .cdd/<capability>, then the machine's ~/.cdd/adapters/<capability>; the first FILE
-# present wins, so a broken project adapter never falls through to a machine one.
-# Capability-generic: the post-merge issue close resolves `tracker` through it too.
+# Resolve the adapter for <capability>: the project's .cdd/<capability>, then the machine's
+# ~/.cdd/adapters/<capability>. The first FILE present wins, so a broken project adapter
+# never falls through to a machine one.
 #
-# Publishes into the caller's scope (callers declare these `local`, and bash's dynamic
-# scoping hands them to every function they call): CDD_ADAPTER (the path, empty when
-# none) and CDD_ADAPTER_DESCRIBE (its describe JSON). Globals rather than stdout
-# because a command substitution's subshell could not publish the describe as well.
-# Returns 0 when a valid adapter serves (announcing it in one stderr line when the machine
-# rung's), 1 when none is installed (silent; callers say what they skip), 2 when one is
-# installed but broken (after printing exactly one stderr line naming it and why).
+# Sets CDD_ADAPTER (the path, empty when none) and CDD_ADAPTER_DESCRIBE (its describe JSON),
+# which callers declare `local`: dynamic scoping hands them on. Not stdout, because a
+# command substitution could not publish both.
+# Returns 0 for a valid adapter, 1 when none is installed (silent; callers say what they
+# skip), 2 when it is broken (after one stderr line saying why).
 cdd-worktree-adapter() {
   local cap="$1" top c path="" why="" desc="" rc=0 got
   CDD_ADAPTER="" CDD_ADAPTER_DESCRIBE=""
-  # The worktree's top level, not $PWD: `done` may run from a subdirectory.
+  # The top level, not $PWD: `done` may run from a subdirectory.
   top="$(git rev-parse --show-toplevel 2>/dev/null)"
   for c in ${top:+"$top/.cdd/$cap"} "$HOME/.cdd/adapters/$cap"; do
     [[ -e "$c" ]] && { path="$c"; break; }
@@ -242,9 +170,8 @@ cdd-worktree-adapter() {
   if [[ ! -x "$path" ]]; then
     why="it is not executable"
   else
-    # Keep describe's first stderr line: a failing binding says why there (e.g. a
-    # shim whose adapter library is missing names the install command), and that
-    # hint is only useful if it reaches the user through this one line.
+    # A failing binding says why on describe's first stderr line (e.g. the install command
+    # for a missing adapter library); pass it on.
     local errf errline=""
     if errf="$(mktemp 2>/dev/null)"; then
       desc="$("$path" describe 2>"$errf")" || rc=$?
@@ -271,7 +198,7 @@ cdd-worktree-adapter() {
     return 2
   fi
   CDD_ADAPTER="$path" CDD_ADAPTER_DESCRIBE="$desc"
-  # Only the machine rung is announced; the project's own binding serves silently (ADR 0023).
+  # Only the machine rung is announced (ADR 0023).
   if [[ "$path" == "$HOME/.cdd/adapters/$cap" ]]; then
     echo "$cap: using adapter $shown ($(jq -r '.backend // "?"' <<<"$desc"))" >&2
   fi
@@ -283,11 +210,9 @@ cdd-worktree-adapter-has() {
   jq -e --arg v "$1" '.verbs | index($v)' >/dev/null 2>&1 <<<"${CDD_ADAPTER_DESCRIBE:-}"
 }
 
-# Run <verb> <arg>... on the resolved adapter ($CDD_ADAPTER). Its stdout lands in
-# CDD_ADAPTER_OUT and its first stderr line in CDD_ADAPTER_ERR (globals, as above, so
-# the call needs no subshell). Returns 0 ok; 3 when the verb is unsupported (absent
-# from describe.verbs, or the adapter said 3), which callers treat as "no answer",
-# silently; anything else is the adapter's failure code, for cdd-worktree-adapter-warn.
+# Run <verb> <arg>... on the resolved adapter: stdout lands in CDD_ADAPTER_OUT, the first
+# stderr line in CDD_ADAPTER_ERR. Returns 0; 3 when the verb is unsupported, which callers
+# treat as "no answer", silently; anything else is a failure, for cdd-worktree-adapter-warn.
 cdd-worktree-adapter-call() {
   local errf rc=0
   CDD_ADAPTER_OUT="" CDD_ADAPTER_ERR=""
@@ -303,11 +228,9 @@ cdd-worktree-adapter-warn() {  # cdd-worktree-adapter-warn <verb> <exit code>
   echo "warning: $1 failed (exit $2) via ${CDD_ADAPTER}${CDD_ADAPTER_ERR:+: $CDD_ADAPTER_ERR}; treating it as no answer." >&2
 }
 
-# Whether a merged PR's head commit <head> contains the local tip <tip>: it is the tip,
-# or descends from it, so the PR merged every local commit. A branch behind its PR
-# (fixes pushed from another machine, a commit made in the web UI) is still this
-# branch's; a reused name's old PR does not contain the new commits. A head not present
-# locally is fetched once, best-effort; still absent, it does not contain the tip.
+# Whether a merged PR's <head> is the local <tip> or descends from it, so the PR merged
+# every local commit. A branch behind its PR passes; a reused name's old PR does not. A
+# head missing locally is fetched once; still missing, it does not contain the tip.
 cdd-worktree-tip-in-head() {
   local tip="$1" head="$2"
   [[ "${tip,,}" == "${head,,}" ]] && return 0
@@ -316,17 +239,14 @@ cdd-worktree-tip-in-head() {
   git merge-base --is-ancestor "$tip" "$head" 2>/dev/null
 }
 
-# Ask the code host whether <branch> merged into <base> through a PR: the caller's
-# resolved adapter (CDD_ADAPTER). Prints "<PR number> <PR url>" on one line (the url may
-# be absent: an adapter need not report it) whenever the PR merged. With <tip> (the
-# local branch's full SHA) the PR's reported head_sha must contain it
-# (cdd-worktree-tip-in-head), since a branch name can be reused and its old merged PR is
-# then not this branch's. Returns:
+# Ask the caller's resolved adapter whether <branch> merged into <base> through a PR. Prints
+# "<PR number> <PR url>" whenever it did (the url may be absent). With <tip>, the PR's
+# head_sha must contain it, since a reused branch name's old merged PR is not this
+# branch's. Returns:
 #   0  merged (and, with <tip>, its head contains <tip>)
 #   1  the host answered "not merged"
-#   2  it could not answer (no adapter, a failing call, an unsupported verb); the caller
-#      says why when none resolved
-#   4  merged, but the adapter reported no head_sha to check against <tip>
+#   2  no answer (no adapter, a failing call, an unsupported verb)
+#   4  merged, but no head_sha was reported to check against <tip>
 #   5  merged, but the PR's head does not contain <tip>
 # 4 and 5 print one stderr line each.
 cdd-worktree-merged-pr() {
@@ -353,18 +273,15 @@ cdd-worktree-merged-pr() {
   return 2
 }
 
-# The one-line "nothing installed" notice for <capability>, naming what the caller skips
-# (<skipped>, may be empty). The wording is shared with the command prompts (ADR 0012).
+# The "nothing installed" notice for <capability>, naming what the caller skips. The
+# wording is shared with the command prompts (ADR 0012).
 cdd-worktree-no-adapter() {  # cdd-worktree-no-adapter <capability> [<skipped>]
   echo "$1: no adapter installed; run /cdd-retrofit in this project to install one${2:+; $2}." >&2
 }
 
-# Read the issue refs recorded on <branch>'s state record into the caller's
-# CDD_ISSUE_REFS array, and the ones marked partial (`partial_refs`, left open after the
-# merge) into CDD_PARTIAL_REFS — both declared `local -a` by the caller, like
-# CDD_ADAPTER: the local record <state_file> when present, else the copy on origin's
-# refs/cdd/<branch> — a read-only fetch, so a dry run may use it. Empty when neither
-# exists or none is recorded.
+# Read <branch>'s recorded issue refs into CDD_ISSUE_REFS and the partial ones into
+# CDD_PARTIAL_REFS, both declared `local -a` by the caller: from <state_file>, else from
+# origin's refs/cdd/<branch> (a read-only fetch, so a dry run may use it). Empty when none.
 cdd-worktree-issue-refs() {
   local branch="$1" state_file="$2" json=""
   CDD_ISSUE_REFS=() CDD_PARTIAL_REFS=()
@@ -380,32 +297,25 @@ cdd-worktree-issue-refs() {
 }
 
 # Resolve the tracker adapter into the caller's CDD_TRACKER / CDD_TRACKER_DESCRIBE /
-# CDD_TRACKER_RC (0 adapter, 1 none installed, 2 broken), inside a scope of its
-# own: both callers hold the code-host adapter in CDD_ADAPTER*, and gc keeps asking it
-# pr-merged after a close, so the tracker must not overwrite it. The resolver's own
-# line is the one announcement; callers resolve at most once per run.
+# CDD_TRACKER_RC (0 adapter, 1 none, 2 broken). In a scope of its own: both callers still
+# need the code-host adapter in CDD_ADAPTER*. Call it at most once per run, since the
+# resolver announces the adapter.
 cdd-worktree-resolve-tracker() {
   local CDD_ADAPTER="" CDD_ADAPTER_DESCRIBE="" rc=0
   cdd-worktree-adapter tracker || rc=$?
   CDD_TRACKER="$CDD_ADAPTER" CDD_TRACKER_DESCRIBE="$CDD_ADAPTER_DESCRIBE" CDD_TRACKER_RC="$rc"
 }
 
-# Close each <ref> through the tracker the caller resolved (CDD_TRACKER*): the adapter's
-# `issue-transition <ref> closed`. One outcome line per ref
-# — closed, already closed (a success: the PR's close line usually got there first), or
-# a warning. An adapter without issue-transition skips the rest in one line; retrying
-# would never help, so that is not a failure. Returns 1 when any ref failed, so the
-# caller keeps the task's record and refs/cdd/<branch> for a later gc to retry. Each ref
-# closed or found closed is appended to CDD_CLOSED_REFS, declared `local -a` by the caller.
+# Close each <ref> through the tracker the caller resolved, one outcome line per ref. An
+# adapter without issue-transition skips the rest: a retry would never help, so that is not
+# a failure. Returns 1 when any close failed, so the caller keeps the task's record for gc
+# to retry. Closed refs are appended to CDD_CLOSED_REFS, `local -a` in the caller.
 #
-# <pr-ref> and <pr-url> name the merged PR (either may be ""); each ref closed now — not
-# one already closed, so a gc retry never comments twice — gets a comment linking it,
-# via cdd-worktree-link-pr. Best-effort: a comment never affects the return code.
+# Each ref closed now gets a comment linking the merged PR (<pr-ref>, <pr-url>; either may
+# be ""), best-effort; one already closed does not, so a gc retry never comments twice.
 #
-# A ref in the caller's CDD_PARTIAL_REFS is never transitioned: it stays open, and gets
-# the merged PR linked only on a run where no close failed — the run that lets the
-# record be reaped — and only when the issue does not carry that link already, so no
-# rerun or gc retry comments twice on it either.
+# A ref in CDD_PARTIAL_REFS stays open and only gets the link, and only when no close
+# failed: that is the run that lets the record be reaped (ADR 0024).
 cdd-worktree-close-issues() {  # cdd-worktree-close-issues <pr-ref> <pr-url> <ref>...
   local CDD_ADAPTER="$CDD_TRACKER" CDD_ADAPTER_DESCRIBE="$CDD_TRACKER_DESCRIBE"
   local CDD_ADAPTER_OUT="" CDD_ADAPTER_ERR="" ref p rc failed=0 i
@@ -451,12 +361,10 @@ cdd-worktree-close-issues() {  # cdd-worktree-close-issues <pr-ref> <pr-url> <re
   return 1
 }
 
-# Comment on <ref>, just closed, that the merged PR closed it — or, with `partial`, on
-# <ref> left open, that the merged PR did part of it: the tracker adapter's
-# `issue-comment` (CDD_ADAPTER, as scoped by cdd-worktree-close-issues; callers only
-# reach it with one). One line. Without issue-comment the adapter is told once per
-# close-issues call (CDD_LINK_UNSUPPORTED, its local) and the rest are skipped. Never
-# fails: a missing link is not worth keeping a task's record for.
+# Comment on <ref> that the merged PR closed it, or with `partial` that it did part of it.
+# Uses CDD_ADAPTER as scoped by cdd-worktree-close-issues. An adapter without issue-comment
+# is reported once (CDD_LINK_UNSUPPORTED). Never fails: a missing link is not worth keeping
+# a task's record for.
 cdd-worktree-link-pr() {  # cdd-worktree-link-pr <ref> <pr-ref> <pr-url> [partial]
   local ref="$1" pr="$2" url="$3" label body rc=0
   [[ "$pr" == "?" ]] && pr=""
@@ -471,10 +379,8 @@ cdd-worktree-link-pr() {  # cdd-worktree-link-pr <ref> <pr-ref> <pr-url> [partia
   fi
   if [[ -n "$CDD_ADAPTER" ]]; then
     (( CDD_LINK_UNSUPPORTED )) && return 0
-    # A partial ref stays open, so unlike a close there is no `changed: false` to stop a
-    # second comment when the record outlives this run (done failing after step 2, or a
-    # refs/cdd delete failing). Skip it when the issue already carries this PR's link; a
-    # failed or unsupported read posts anyway.
+    # A partial ref has no `changed: false` to stop a second comment when the record outlives
+    # this run, so look for the link first. A failed or unsupported read posts anyway.
     if [[ "${4:-}" == partial ]] && cdd-worktree-adapter-call issue-read "$ref" \
       && jq -e --arg n "${body%. Left open*}" 'any(.comments[]?.body | strings; contains($n))' \
         <<<"$CDD_ADAPTER_OUT" >/dev/null 2>&1; then
@@ -494,11 +400,10 @@ cdd-worktree-link-pr() {  # cdd-worktree-link-pr <ref> <pr-ref> <pr-url> [partia
   return 0
 }
 
-# Resolve the repo's default branch: the code-host adapter's `default-branch` when one
-# serves, else origin's HEAD, falling back to "main". The remote is assumed to be
-# named "origin" (see template/BOOTSTRAP.md). With --resolved, reuse the caller's
-# already-resolved adapter (CDD_ADAPTER, possibly empty) instead of resolving again,
-# so a command announces its adapter once. Returns 1 when the adapter is broken.
+# The repo's default branch: the code-host adapter's answer, else origin's HEAD, else
+# "main". The remote is assumed to be named "origin" (see template/BOOTSTRAP.md).
+# --resolved reuses the caller's CDD_ADAPTER, so a command announces its adapter once.
+# Returns 1 when the adapter is broken.
 cdd-worktree-default-branch() {
   local ref rc=0 branch=""
   if [[ "${1:-}" != "--resolved" ]]; then
@@ -507,8 +412,7 @@ cdd-worktree-default-branch() {
     if (( rc == 2 )); then return 1; fi
   fi
   if [[ -n "${CDD_ADAPTER:-}" ]]; then
-    # Git is the repository itself, not a lower backend rung: an adapter with no
-    # answer (unsupported, failed) still leaves origin/HEAD as the honest fallback.
+    # Git is the repository itself, not a lower backend rung, so falling back to it is fine.
     rc=0
     cdd-worktree-adapter-call default-branch || rc=$?
     if (( rc == 0 )); then
@@ -525,12 +429,10 @@ cdd-worktree-default-branch() {
   fi
 }
 
-# cdd-worktree-launch-opts <prog> <optional> <arg>...: parse a worktree command's branch
-# and launch flags (--no-launch | --launch [<cmd>]) into the caller's locals, by dynamic
-# scoping as cdd-worktree-adapter does: branch, help, no_launch, and the launcher array the
-# caller pre-sets to its default (empty launches nothing). <optional> is 1 when --launch
-# may come without a command, which then means claude. Returns 0, or 2 after one stderr
-# line on a usage error.
+# cdd-worktree-launch-opts <prog> <optional> <arg>...: parse a branch and the launch flags
+# into the caller's locals by dynamic scoping: branch, help, no_launch, and the launcher
+# array, which the caller pre-sets to its default (empty launches nothing). <optional> is 1
+# when a bare --launch means claude. Returns 2, after one stderr line, on a usage error.
 cdd-worktree-launch-opts() {
   local prog="$1" optional="$2" launch_flag=0
   shift 2
@@ -552,9 +454,7 @@ cdd-worktree-launch-opts() {
           echo "$prog: --launch needs a command." >&2
           return 2
         fi ;;
-      # An option-shaped argument is never a branch name. Without this guard
-      # `cdd-worktree --help` once took "--help" AS the branch and cut a branch and a
-      # worktree called that; the state helper force-pushed refs/cdd/--help to origin.
+      # Otherwise `cdd-worktree --help` would cut a branch and a worktree named `--help`.
       -*) echo "$prog: '$1' looks like an option, not a branch name." >&2; return 2 ;;
       *)
         if [[ -n "$branch" ]]; then
@@ -573,9 +473,8 @@ cdd-worktree-launch-opts() {
 }
 
 # cdd-worktree-launcher-check <prog>: return 4, after one stderr line, when the caller's
-# launcher is not there: claude through cdd-require, any other command's first word by
-# `command -v` (a function counts). Callers run it after their usage check and before any
-# branch or worktree exists (process doc §2.18).
+# launcher is not there (a shell function counts). Run it before any branch or worktree
+# exists (process doc §2.18).
 cdd-worktree-launcher-check() {
   if [[ "${launcher[0]:-}" == claude ]]; then
     cdd-require "$1" claude || return 4
@@ -585,20 +484,17 @@ cdd-worktree-launcher-check() {
   fi
 }
 
-# cdd-worktree-features: the helper features this install has, one name per line. A
-# name covers the whole install: both helpers and the adapter library ship and install
-# together (ADR 0014). Add a name when a template change starts relying on a helper
-# verb, stage or behaviour an older install lacks, or when an outside consumer does
-# (done-json and retrofit-at-stop, for cdd-dash), which then stays out of the template's needs file; never
+# cdd-worktree-features: the features this install has (both helpers and the adapter
+# library), one name per line. Add a name when a template change starts relying on helper
+# behaviour an older install lacks, or when an outside consumer does (done-json and
+# retrofit-at-stop, for cdd-dash), which then stays out of the template's needs file. Never
 # rename or remove one (ADR 0044, ADR 0046).
 cdd-worktree-features() {
   printf '%s\n' plan-split done-json retrofit-at-stop
 }
 
-# cdd-worktree-check-needs: compare the features the current worktree's project needs
-# (.claude/cdd-helper-needs) with cdd-worktree-features. One stderr line naming the
-# missing ones and the update command when the project needs a feature this install
-# lacks; silent otherwise, and when the file is absent. Never blocks (ADR 0044).
+# cdd-worktree-check-needs: one stderr line when the current worktree's project needs a
+# feature (.claude/cdd-helper-needs) this install lacks. Never blocks (ADR 0044).
 cdd-worktree-check-needs() {
   local name missing="" have
   [[ -f .claude/cdd-helper-needs ]] || return 0
@@ -622,14 +518,13 @@ cdd-worktree() {
     (( help )) && return 0
     return 1
   fi
-  # Required tools (process doc §2.18), before any branch or worktree exists.
+  # Before any branch or worktree exists (process doc §2.18).
   cdd-worktree-launcher-check cdd-worktree || return 4
   cdd-require cdd-worktree git jq || return 4
 
-  # The sibling worktree name is derived from $PWD; run from a feature worktree
-  # this would nest names, so insist on the main worktree. git-dir == git-common-dir
-  # only in the main worktree (a linked worktree's git-dir is .git/worktrees/<name>),
-  # so this allows a gitflow main worktree sitting on a non-default branch.
+  # The sibling worktree's name derives from $PWD, so a feature worktree would nest names.
+  # git-dir == git-common-dir only in the main worktree; comparing branches instead would
+  # refuse a gitflow main worktree on a non-default branch.
   local git_dir common_dir
   git_dir="$(git rev-parse --path-format=absolute --git-dir 2>/dev/null)" || return 1
   common_dir="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
@@ -638,7 +533,6 @@ cdd-worktree() {
     return 1
   fi
 
-  # Derive repo name from the main worktree so this works from any worktree.
   local repo_name
   repo_name="$(basename "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")")"
   local handoff_dir="$HOME/.cdd/handoffs/${repo_name}"
@@ -649,15 +543,13 @@ cdd-worktree() {
     return 1
   fi
 
-  # Cut the new branch from the task's recorded base branch (§2.13), falling back
-  # to the default branch when none was recorded. Prefer a local base branch, else
-  # origin/<base> (fetched best-effort); an unresolved base drops to current HEAD.
+  # Cut from the task's recorded base branch (§2.13), else the default branch; an
+  # unresolved base falls back to the current HEAD.
   local base_branch="" start_point=""
   if [[ -f "${handoff_dir}/${branch}.state.json" ]]; then
     base_branch="$(jq -r '.base_branch // empty' "${handoff_dir}/${branch}.state.json" 2>/dev/null)"
   fi
-  # Only here does the code-host adapter get resolved, and only when no base was
-  # recorded; a broken one stops before any branch or worktree is created.
+  # The adapter is resolved only when no base was recorded; a broken one stops here.
   if [[ -z "$base_branch" ]]; then
     base_branch="$(cdd-worktree-default-branch)" || return 1
   fi
@@ -681,16 +573,13 @@ cdd-worktree() {
   cd "$worktree_path" || return 1
   cdd-worktree-check-needs
 
-  # Capability probe, not a version check (§2.8): ask the worktree whether this
-  # project has the plan/implement split. No marker to go stale.
+  # Probe the project itself for the plan/implement split: a recorded version would go
+  # stale (§2.8).
   local -a launch
   next="/cdd-plan"
   if [[ -f .claude/commands/cdd-plan.md ]]; then
-    # Lane routing (§2.13): a task the human declared small at scoping replaces
-    # plan+implement with the single /cdd-small-change session. Every miss — no
-    # record, no marker, a project that ships no such command — leaves the
-    # /cdd-plan default, so a missing marker can never skip a gate. $handoff_dir is
-    # absolute, so it still resolves after the cd into the new worktree.
+    # Lane routing (§2.13). Every miss (no record, no marker, no such command here) leaves
+    # /cdd-plan, so a lost marker can never skip a gate.
     local lane=""
     if [[ -f "${handoff_dir}/${branch}.state.json" ]]; then
       lane="$(jq -r '.lane // empty' "${handoff_dir}/${branch}.state.json" 2>/dev/null)"
@@ -709,18 +598,15 @@ cdd-worktree() {
     printf 'worktree: %s\nnext:%s\n' "$PWD" "${next:+ $next}"
     return 0
   fi
-  # The launcher's name must stay shadowable (a variable-expanded name, never `command`,
-  # `env` or an absolute path): cdd-dash wraps claude in a shell function. The subshell
-  # clears CLAUDE_CODE_CHILD_SESSION for the launched process only (shell-helpers.md,
-  # Launch control). Pinned by scripts/worktree-launch-assert.sh.
+  # The launcher's name must stay shadowable (never `command`, `env` or an absolute path):
+  # cdd-dash wraps claude in a shell function. Only the launched process loses
+  # CLAUDE_CODE_CHILD_SESSION. See shell-helpers.md, "Launch control".
   ( unset CLAUDE_CODE_CHILD_SESSION; "${launcher[@]}" "${launch[@]}" )
 }
 
-# cdd-worktree-unsafe <worktree> — return 1, saying why, when removing the worktree
-# would lose work. Untracked files count too, and so does submodule dirt whatever a
-# submodule's `ignore=` says: these are git's own cleanliness flags, which the
-# submodule retry's --force skips (ADR 0042). Porcelain paths are relative to the
-# worktree root.
+# cdd-worktree-unsafe <worktree>: return 1, saying why, when removing the worktree would
+# lose work. Untracked files and submodule dirt count, whatever a submodule's `ignore=`
+# says: these are git's own cleanliness flags, which the retry's --force skips (ADR 0042).
 cdd-worktree-unsafe() {
   local dirty n
   dirty="$(git -C "$1" status --porcelain --ignore-submodules=none)" || return 1
@@ -732,10 +618,9 @@ cdd-worktree-unsafe() {
     return 1
   fi
 
-  # A worktree's submodule clones live in its own git dir and die with it: stop on any
-  # commit, on a ref or only in a reflog, that no remote branch or tag has. Offline:
-  # compares against the last fetch. Nested submodules included, and so is a clone
-  # left in modules/ by a deinit, which foreach does not visit.
+  # A worktree's submodule clones die with it: stop on any commit, on a ref or only in a
+  # reflog, that no remote branch or tag has (as of the last fetch). Clones a deinit left
+  # in modules/ are walked separately, since foreach does not visit them.
   local unpushed gitdir clone c
   # shellcheck disable=SC2016  # expanded by foreach's shell, per submodule
   unpushed="$(git -C "$1" submodule foreach --quiet --recursive \
@@ -756,7 +641,7 @@ cdd-worktree-unsafe() {
   fi
 }
 
-# cdd-worktree-undeletable <dir>... — print each directory under them whose contents the
+# cdd-worktree-undeletable <dir>...: print each directory under them whose contents the
 # user cannot delete. An empty one is skipped: git can still remove it. No `find
 # -writable`: GNU only.
 cdd-worktree-undeletable() {
@@ -770,8 +655,7 @@ cdd-worktree-undeletable() {
 
 # Tear down the current feature worktree. This wrapper reads the flags and reports;
 # cdd-worktree-done-run does the work, in this shell so its `cd` reaches the caller, and
-# leaves what it found in the locals below by dynamic scoping, as cdd-worktree-adapter
-# does. Unattended behaviour: ADR 0046.
+# fills the locals below by dynamic scoping. Unattended behaviour: ADR 0046.
 cdd-worktree-done() {
   if cdd-worktree-reload; then cdd-worktree-done "$@"; return; fi
   local arg usage_error=0 unattended=0 json=0 rc=0
@@ -828,8 +712,8 @@ cdd-worktree-done-report() {
     return 0
   fi
 
-  # git runs from the current directory: the feature worktree, or the main one once the
-  # `cd` succeeded. $main_path may name a directory that cannot be entered.
+  # git runs from the current directory, which always exists; $main_path may not be
+  # enterable.
   local worktree=removed branch_state=removed task_ref=not_removed pr="" f
   local -a files=()
   if [[ -e "$feature_path" ]]; then
@@ -870,14 +754,12 @@ cdd-worktree-done-report() {
 cdd-worktree-done-run() {
   reason=missing_tool
   cdd-require cdd-worktree-done git jq || return 4
-  # Resolve the code-host adapter before anything else: a broken one must stop the
-  # command before the cd, the pull, or the worktree removal below.
+  # First, so a broken adapter stops the command before the cd, the pull or any removal.
   local CDD_ADAPTER="" CDD_ADAPTER_DESCRIBE="" CDD_ADAPTER_OUT="" CDD_ADAPTER_ERR="" rc=0
   reason=adapter_broken
   cdd-worktree-adapter code-host || rc=$?
   if (( rc == 2 )); then return 1; fi
-  # No code host: merged-PR detection is skipped, so a branch git cannot prove merged
-  # falls to the keep/delete/abort prompt below rather than being reaped silently.
+  # No code host: a branch git cannot prove merged falls to the prompt below.
   (( rc == 1 )) && cdd-worktree-no-adapter code-host "not detecting merged PRs; unmerged branches ask before deletion"
   local default_branch
   default_branch="$(cdd-worktree-default-branch --resolved)"
@@ -888,22 +770,19 @@ cdd-worktree-done-run() {
     return 1
   fi
 
-  # The worktree's top level, not $PWD: run from a subdirectory, $PWD would name only it.
+  # The top level, not $PWD, which in a subdirectory would name only that.
   feature_path="$(git rev-parse --show-toplevel)" || return 1
-  # Derive repo name from the main worktree so this works from any worktree.
   local repo_name f
   repo_name="$(basename "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")")"
   handoff="$HOME/.cdd/handoffs/${repo_name}/${branch}.md"
-  # The per-task state record (written by the slash commands) is an additive
-  # sibling of the handoff; it shares the handoff's deletion lifecycle. So does the
-  # plan file (§2.15).
+  # The state record and the plan file (§2.15) are deleted with the handoff.
   state_file="${handoff%.md}.state.json"
   plan_file="${handoff%.md}.plan.md"
   for f in "$handoff" "$state_file" "$plan_file"; do
     [[ -f "$f" ]] && existed[$f]=1
   done
 
-  # Before anything moves; the removal in step 3 runs it again.
+  # Before anything moves; step 3 runs it again.
   reason=unsafe_worktree
   cdd-worktree-unsafe "$feature_path" || return 1
 
@@ -930,11 +809,9 @@ cdd-worktree-done-run() {
     return 1
   fi
 
-  # The task's issue refs, read now: the state record and refs/cdd/<branch> carrying
-  # them are deleted below. Only a task that recorded refs resolves the tracker, so a
-  # broken tracker adapter never blocks one that did not; when it is broken it stops
-  # here, before the cd, the pull or the worktree removal, as a broken code host does.
-  # Resolving before the cd also finds the feature worktree's own .cdd/tracker.
+  # Read the refs now: their carriers are deleted below. Only a task with refs resolves the
+  # tracker, so a broken one never blocks the others. Before the cd, so the feature
+  # worktree's own .cdd/tracker is found and a broken one stops with nothing touched.
   local CDD_TRACKER="" CDD_TRACKER_DESCRIBE="" CDD_TRACKER_RC=""
   reason=adapter_broken
   cdd-worktree-issue-refs "$branch" "$state_file"
@@ -951,16 +828,14 @@ cdd-worktree-done-run() {
     return 1
   fi
 
-  # Every adapter call (steps 1-2) happens before the worktree is removed (step 3): the
-  # adapters may be bound inside it, e.g. a relative .cdd/ symlink into its tools/.
+  # Every adapter call (steps 1-2) comes before the worktree is removed (step 3): the
+  # adapters may live inside it, e.g. a relative .cdd/ symlink into its tools/.
 
   # 1. Branch resolution; step 4 deletes it, once the worktree no longer holds it.
-  # Closing the task's issues needs a merged PR the code host confirms: git's ancestry
-  # alone also holds for an abandoned zero-commit branch, so on that path a task with
-  # refs asks the code host too. The PR must also be THIS branch's: its reported head
-  # commit has to contain the local tip (a reused branch name's old merged PR does not),
-  # so an unknown head counts as unconfirmed and one that does not contain it as no
-  # merged PR — neither force-deletes.
+  # Closing issues needs a merged PR: ancestry alone also holds for an abandoned zero-commit
+  # branch, so a task with refs asks the code host on that path too. The PR must be THIS
+  # branch's, so an unknown head counts as unconfirmed and one without the local tip as no
+  # merged PR; neither force-deletes.
   local delete_mode="" branch_deleted=0 pr_unknown=0 pr_mismatch=0 pr_num="" pr_url="" prc tip
   tip="$(git rev-parse --verify -q "refs/heads/$branch")"
 
@@ -1021,14 +896,13 @@ cdd-worktree-done-run() {
     fi
   fi
 
-  # 2. Close the task's issues (only once a merged PR is confirmed, and only for a
-  # branch about to be deleted). A close that failed, or could not be attempted yet,
-  # keeps the record and refs/cdd/<branch> — the only carriers of the refs — so
-  # cdd-worktree-gc can retry it.
+  # 2. Close the task's issues, only once a merged PR is confirmed and the branch is about to
+  # be deleted. A close that failed or could not be tried keeps the record and
+  # refs/cdd/<branch>, the only carriers of the refs, for cdd-worktree-gc to retry.
   if [[ -n "$delete_mode" ]]; then
     if (( ${#CDD_ISSUE_REFS[@]} )); then
       if (( pr_merged )); then
-        # "<number> <url>": the url is whatever follows the first space, possibly nothing.
+        # "<number> <url>"; the url may be empty.
         pr_num="${pr_line%% *}"
         [[ "$pr_line" == *" "* ]] && pr_url="${pr_line#* }"
         started=1
@@ -1045,17 +919,15 @@ cdd-worktree-done-run() {
   fi
 
   # 3. Worktree removal. sudo is offered ONLY for a permission error (root-owned build
-  # artefacts, which git deletes as ignored files); any other failure — a locked
-  # worktree, a path that is not one — aborts with nothing deleted. LC_ALL=C because
-  # git's and strerror's messages are localized, and the match below reads them.
-  # git refuses any worktree with a populated submodule, clean or not; the one retry's
-  # --force skips only that and git's cleanliness check (both rechecked just before it),
-  # and still refuses a locked worktree, which git checks first (ADR 0042).
+  # output); any other failure aborts with nothing deleted. LC_ALL=C because the messages
+  # matched below are localized. git refuses any worktree with a populated submodule; the one
+  # retry's --force skips only that and the cleanliness check, and still refuses a locked
+  # worktree (ADR 0042).
   local rm_err rm_rc=0
   started=1
   rm_err="$(LC_ALL=C git worktree remove "$feature_path" 2>&1)" || rm_rc=$?
   if (( rm_rc )) && [[ "$rm_err" == *"containing submodules"* ]]; then
-    # The checks ran before the pull and the branch prompt; recheck what is there now.
+    # The pull and the branch prompt came after the first check.
     if ! cdd-worktree-unsafe "$feature_path"; then
       reason=unsafe_worktree
       echo "Nothing was deleted; worktree left in place." >&2
@@ -1099,15 +971,14 @@ cdd-worktree-done-run() {
     git worktree prune
   fi
 
-  # 4. Delete the branch as decided in step 1, then the handoff + state record (only
-  # if the branch was actually deleted and no issue close is pending).
+  # 4. Delete the branch as decided in step 1, then the task files, unless the branch is
+  # still there or an issue close is pending.
   [[ -n "$delete_mode" ]] && git branch "$delete_mode" "$branch" && branch_deleted=1
   if (( branch_deleted && ! keep_for_gc )); then
     [[ -f "$handoff" ]] && rm "$handoff" && echo "Removed handoff: $handoff"
     [[ -f "$plan_file" ]] && rm "$plan_file" && echo "Removed plan: $plan_file"
     [[ -f "$state_file" ]] && rm "$state_file" && echo "Removed state: $state_file"
-    # Best-effort: drop the per-task sync ref on origin so refs/cdd/* doesn't
-    # accumulate. Advisory — a failed delete (no such ref, offline) never blocks.
+    # Advisory: a failed delete (no such ref, offline) never blocks.
     if git push origin --delete "refs/cdd/$branch" 2>/dev/null; then
       task_ref_removed=1
       echo "Removed remote task ref: refs/cdd/$branch"
@@ -1132,12 +1003,9 @@ cdd-worktree-done-run() {
   echo "Done. In $main_path on $default_branch at $(git rev-parse --short HEAD)."
 }
 
-# Print the task branches that have a handoff in $1, one per line.
-#
-# THE ONE PLACE that reads the handoff directory (§2.15): a bare *.md glob matches
-# <branch>.plan.md too, and basename'ing that yields a phantom "<branch>.plan" task.
-# Both callers (cdd-worktree-list, cdd-worktree-gc) go through here rather than
-# repeating the filter.
+# Print the task branches that have a handoff in $1, one per line. THE ONE PLACE that reads
+# the handoff directory (§2.15): a bare *.md glob also matches <branch>.plan.md and yields a
+# phantom "<branch>.plan" task.
 cdd-worktree-handoff-branches() {
   local dir="$1" f
   shopt -s nullglob
@@ -1151,7 +1019,6 @@ cdd-worktree-handoff-branches() {
 cdd-worktree-list() {
   if cdd-worktree-reload; then cdd-worktree-list "$@"; return; fi
   cdd-require cdd-worktree-list git jq || return 4
-  # Derive repo name from the main worktree so this works from any worktree.
   local repo_name
   repo_name="$(basename "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")")"
   local handoff_dir="$HOME/.cdd/handoffs/${repo_name}"
@@ -1167,15 +1034,13 @@ cdd-worktree-list() {
     return 0
   fi
 
-  # A broken code-host adapter is reported (by the resolver) but does not stop a
-  # read-only listing: its PR column just shows "-". With none installed it says so once.
+  # A broken adapter does not stop a read-only listing: its PR column shows "-".
   local CDD_ADAPTER="" CDD_ADAPTER_DESCRIBE="" CDD_ADAPTER_OUT="" CDD_ADAPTER_ERR=""
   local adapter_rc=0 use_adapter=0 warned=0 crc
   cdd-worktree-adapter code-host || adapter_rc=$?
   (( adapter_rc == 0 )) && use_adapter=1
   (( adapter_rc == 1 )) && cdd-worktree-no-adapter code-host "no PR status shown"
 
-  # Snapshot worktree branches once.
   local worktree_branches
   worktree_branches="$(git worktree list --porcelain 2>/dev/null \
                         | awk '$1 == "branch" { sub("refs/heads/", "", $2); print $2 }')"
@@ -1205,7 +1070,7 @@ cdd-worktree-list() {
       crc=0
       cdd-worktree-adapter-call pr-for-branch "$branch" || crc=$?
       if (( crc == 0 )); then
-        # Upcased NORMALIZED state, so the *MERGED* status test below holds for any backend.
+        # Upcased NORMALIZED state, so the *MERGED* test below holds for any backend.
         pr_line="$(jq -r '.[0] | select(.) | "#\(.ref) \(.state|ascii_upcase)"' \
                      <<<"$CDD_ADAPTER_OUT" 2>/dev/null)"
       elif (( crc == 3 )); then
@@ -1236,26 +1101,18 @@ cdd-worktree-list() {
   done
 }
 
-# Garbage-collect the artifacts of FINISHED tasks: the local handoff, plan file and
-# state record, and the remote sync ref refs/cdd/<branch>. This is the safety net for
-# the cleanup in cdd-worktree-done never running, its remote-ref delete failing while
-# offline, or a task resumed on several machines leaving materialized copies behind on
-# every machine but the one where `done` ran. It reaps ONLY tasks whose PR has merged — the
-# same signal cdd-worktree-done trusts — so it never touches a task that is merely
-# scoped-but-unstarted (the handoff and ref exist before the branch does, §2.6/§2.13)
-# or one with an open PR: those are indistinguishable from a finished task by ref or
-# branch presence alone, and only the PR state tells them apart. Before reaping a
-# merged task it closes the issues its state record lists — the backstop for the same
-# close in cdd-worktree-done — and a failed close keeps the task for the next run. A
-# partial ref stays open and only gets the merged PR linked.
-# When the branch still exists locally and the merged PR's reported head_sha does not
-# contain its tip (cdd-worktree-tip-in-head), the name was reused and the task is
-# kept; with no local branch or no head_sha there is nothing to compare, and gc trusts
-# the PR state as before.
-# Dry-run by default (it lists what it would close, and calls no tracker verb);
-# --force actually closes and deletes. Needs a code-host adapter to read PR state;
-# without one a merged task can't be told from a fresh one, so it reaps nothing (one
-# advisory line, ADR 0012). See shell-helpers.md.
+# Garbage-collect FINISHED tasks: the local handoff, plan and state record, and
+# refs/cdd/<branch>. The safety net for a cdd-worktree-done that never ran, or whose cleanup
+# missed a ref or another machine's copies.
+#
+# Reaps ONLY tasks whose PR has merged: by ref or branch presence alone, a just-scoped task
+# looks exactly like a finished one. Without a code-host adapter it therefore reaps nothing.
+# A merged PR whose head does not contain the local branch's tip belongs to a reused name,
+# so the task is kept; with no local branch or no head_sha, gc trusts the PR state.
+#
+# It closes the recorded issues first, and a failed close keeps the task for the next run.
+# Dry-run by default, calling no tracker verb; --force closes and deletes. See
+# shell-helpers.md, "Garbage collection".
 cdd-worktree-gc() {
   if cdd-worktree-reload; then cdd-worktree-gc "$@"; return; fi
   local force=0
@@ -1266,8 +1123,7 @@ cdd-worktree-gc() {
   esac
   cdd-require cdd-worktree-gc git jq || return 4
 
-  # A broken code-host adapter stops GC outright: it deletes things, and without the
-  # adapter's answer it cannot tell a merged task from a scoped one.
+  # A broken adapter stops GC: it could not tell a merged task from a scoped one.
   local CDD_ADAPTER="" CDD_ADAPTER_DESCRIBE="" CDD_ADAPTER_OUT="" CDD_ADAPTER_ERR="" rc=0
   cdd-worktree-adapter code-host || rc=$?
   if (( rc == 2 )); then return 1; fi
@@ -1286,9 +1142,8 @@ cdd-worktree-gc() {
   repo_name="$(basename "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")")" || return 1
   local handoff_dir="$HOME/.cdd/handoffs/${repo_name}"
 
-  # Candidate branches = local handoff/state basenames ∪ remote refs/cdd/* names.
-  # Plans need no glob: a task with a plan always has a handoff.
-  # Track which refs exist on origin so the reap reports and acts accurately.
+  # Candidates: local handoff/state basenames and the remote refs/cdd/* names. Plans need no
+  # glob: a task with a plan always has a handoff.
   local -A seen=() has_ref=()
   local f branch ref
   while IFS= read -r branch; do
@@ -1309,9 +1164,8 @@ cdd-worktree-gc() {
     return 0
   fi
 
-  # The tracker is resolved lazily, at the first merged task that recorded issue refs,
-  # and once per run: a broken tracker adapter then keeps only the tasks with refs,
-  # and a run with none never touches the tracker at all.
+  # Resolved lazily, once per run, at the first merged task with issue refs: a broken
+  # tracker then keeps only the tasks with refs.
   local CDD_TRACKER="" CDD_TRACKER_DESCRIBE="" CDD_TRACKER_RC="" closing r p would_close would_leave
   local -a CDD_ISSUE_REFS=() CDD_PARTIAL_REFS=() CDD_CLOSED_REFS=()
   local reaped=0 kept=0 pr_state pr_ref pr_url pr_head pr_tip handoff plan state items joined
@@ -1325,8 +1179,7 @@ cdd-worktree-gc() {
         pr_state="MERGED"
         pr_ref="$(jq -r '.ref // ""' <<<"$CDD_ADAPTER_OUT")"
         pr_url="$(jq -r '.url // ""' <<<"$CDD_ADAPTER_OUT")"
-        # A local branch the merged PR's head does not contain: the name was reused,
-        # and that PR is not this task's.
+        # The name was reused, and that PR is not this task's.
         pr_head="$(jq -r '.head_sha // empty' <<<"$CDD_ADAPTER_OUT")"
         pr_tip="$(git rev-parse --verify -q "refs/heads/$branch" 2>/dev/null)"
         if [[ -n "$pr_head" && -n "$pr_tip" ]] && ! cdd-worktree-tip-in-head "$pr_tip" "$pr_head"; then
@@ -1334,14 +1187,12 @@ cdd-worktree-gc() {
         fi
       fi
     elif (( rc == 3 && reaped + kept == 0 )); then
-      # Declared but unsupported at runtime, on the first call: nothing has been
-      # reaped yet, so skipping the whole run is still honest.
+      # On the first call: nothing has been reaped yet, so skip the whole run.
       echo "cdd-worktree-gc: $CDD_ADAPTER does not support pr-merged, so a merged task cannot" >&2
       echo "be told from a just-scoped one; nothing can be safely reaped. Skipping (advisory)." >&2
       return 0
     elif (( rc == 3 )); then
-      # Unsupported only after earlier calls answered: some tasks may already be
-      # reaped, so keep this one and let the run finish with its summary.
+      # Some tasks may already be reaped, so keep this one and finish with the summary.
       echo "warning: pr-merged unsupported for $branch via ${CDD_ADAPTER}; keeping it." >&2
       pr_state="PR state unknown"
     else
@@ -1354,8 +1205,6 @@ cdd-worktree-gc() {
       continue
     fi
 
-    # Merged → finished → close its issues, then reap the local handoff/plan/state
-    # and the remote ref.
     handoff="${handoff_dir}/${branch}.md"
     plan="${handoff_dir}/${branch}.plan.md"
     state="${handoff_dir}/${branch}.state.json"
@@ -1425,9 +1274,9 @@ cdd-worktree-gc() {
   fi
 }
 
-# Ordered CDD lifecycle stages, least → most advanced. Source of truth is
-# cdd-state.sh's `cdd-state-stages`; mirrored here by hand (the two helpers are
-# separate self-installing files). Prints the index of $1, or -1 when unknown.
+# The index of <stage> in the lifecycle, least to most advanced, or -1 when unknown. Mirrors
+# cdd-state.sh's `cdd-state-stages`, the source of truth, by hand: the two helpers install
+# separately.
 cdd-worktree-stage-index() {
   local stage="$1" i=0 s
   for s in scoped plan_written implementation_done merged checks_passed \
@@ -1438,10 +1287,8 @@ cdd-worktree-stage-index() {
   printf '%s\n' -1
 }
 
-# Atomically materialize FETCH_HEAD:<intree> to <dest>, preserving exact bytes
-# (streams git show to a temp file in the same dir, then mv -f — no command
-# substitution, so no trailing-newline mangling). Returns non-zero if the path is
-# absent from the tree or the write fails.
+# Atomically write FETCH_HEAD:<intree> to <dest>. Streamed, not captured, so trailing
+# newlines survive. Returns non-zero if the path is absent or the write fails.
 cdd-worktree-extract() {
   local intree="$1" dest="$2" tmp
   tmp="$(mktemp "${dest}.XXXXXX")" || return 1
@@ -1453,16 +1300,12 @@ cdd-worktree-extract() {
   fi
 }
 
-# Fetch the per-task ref refs/cdd/<branch> from origin and materialize the handoff,
-# plan file and state record into ~/.cdd/handoffs/<repo>/. Advisory and best-effort:
-# returns 0 when a ref was found (having printed what it did), 1 when there is no ref
-# (offline, no origin, or none pushed) so the caller keeps the honest no-transfer
-# messaging. Heuristics: the handoff .md is immutable after seed, so it is written only
-# when absent locally; the state .json follows most-advanced-stage-wins (compare .stage
-# indices, keep the further-along side). Never clobbers a more-advanced local record. The plan file is mutable
-# (the human may edit it before implementing), so it cannot use the handoff's rule; it
-# travels WITH the state record instead — taken when absent locally, or when the ref's
-# record won the stage comparison. See shell-helpers.md.
+# Fetch refs/cdd/<branch> from origin and write its files into ~/.cdd/handoffs/<repo>/.
+# Best-effort: returns 1 when there is no ref (offline, no origin, none pushed).
+# The handoff never changes after seed, so it is written only when absent. The state record
+# with the more advanced stage wins. The plan is mutable, so it travels WITH the state
+# record: taken when absent, or when the ref's record won. See shell-helpers.md, "Task-ref
+# sync".
 cdd-worktree-materialize-ref() {
   local branch="$1"
   git fetch origin "refs/cdd/$branch" 2>/dev/null || return 1
@@ -1476,15 +1319,12 @@ cdd-worktree-materialize-ref() {
   local state_dest="${dir}/${branch}.state.json"
   local plan_dest="${dir}/${branch}.plan.md"
 
-  # Handoff: immutable after seed → materialize only when absent locally.
   if [[ ! -f "$handoff_dest" ]] && git cat-file -e FETCH_HEAD:handoff.md 2>/dev/null; then
     cdd-worktree-extract handoff.md "$handoff_dest" \
       && echo "Materialized handoff: $handoff_dest"
   fi
 
-  # Plan file (§2.15): mutable, so it rides with the state record rather than with the
-  # handoff. `take_plan` records the verdict the state comparison below reaches; the
-  # extraction happens after it, so both files land on the same decision.
+  # Extracted after the state comparison below, which may set it too.
   local take_plan=0
   [[ ! -f "$plan_dest" ]] && take_plan=1
 
@@ -1518,18 +1358,12 @@ cdd-worktree-materialize-ref() {
   return 0
 }
 
-# Recreate a worktree on an EXISTING remote branch so a task started on another
-# machine can be picked up here. Unlike cdd-worktree, this requires no handoff and
-# tracks the remote branch rather than creating a new one. If the originating machine
-# synced a per-task ref (refs/cdd/<branch>, see cdd-state) — it does so only when the
-# human turned the sync on there (`cdd.syncTaskRef`, off by default) — the handoff, plan file and
-# state record are fetched and materialized here before launch (most-advanced-stage
-# wins, advisory — a missing ref just means nothing to transfer); the resume-side commands
-# (/cdd-process-pr, /cdd-merge-base, /cdd-pre-pr) read PR/branch state from git and
-# the code host, not the handoff, so its absence is still fine.
+# Recreate a worktree on an EXISTING remote branch, so a task started on another machine can
+# be picked up here. Needs no handoff. A synced task ref is materialized when there is one
+# (`cdd.syncTaskRef`, off by default); the review-side commands do without it.
 cdd-worktree-resume() {
   if cdd-worktree-reload; then cdd-worktree-resume "$@"; return; fi
-  # No branch is the discovery mode; resume launches nothing unless --launch says so.
+  # No branch means discovery; nothing is launched unless --launch says so.
   local branch="" help=0 no_launch=0 next=""
   local -a launcher=()
   cdd-worktree-launch-opts cdd-worktree-resume 1 "$@" || return
@@ -1540,13 +1374,12 @@ cdd-worktree-resume() {
   cdd-worktree-launcher-check cdd-worktree-resume || return 4
   cdd-require cdd-worktree-resume git jq || return 4
 
-  # A broken code-host adapter stops the resume before anything is fetched or created.
+  # Before anything is fetched or created, so a broken adapter stops it cleanly.
   local CDD_ADAPTER="" CDD_ADAPTER_DESCRIBE="" CDD_ADAPTER_OUT="" CDD_ADAPTER_ERR="" rc=0
   cdd-worktree-adapter code-host || rc=$?
   if (( rc == 2 )); then return 1; fi
 
-  # Same guard as cdd-worktree: the sibling worktree name is derived from $PWD, so
-  # insist on the main worktree to avoid nesting names.
+  # The sibling worktree's name derives from $PWD, as in cdd-worktree.
   local default_branch current_branch
   default_branch="$(cdd-worktree-default-branch --resolved)"
   current_branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" || return 1
@@ -1555,23 +1388,19 @@ cdd-worktree-resume() {
     return 1
   fi
 
-  # --prune drops stale remote-tracking refs for branches deleted on the remote
-  # (GitHub deletes the head branch when a PR merges), so discovery lists exactly
-  # what still exists on origin — the default branch plus live feature branches.
+  # --prune, so discovery lists only branches that still exist on origin (GitHub deletes the
+  # head branch when a PR merges).
   if ! git fetch --prune origin; then
     echo "git fetch --prune origin failed, aborting." >&2
     return 1
   fi
 
-  # Snapshot worktree branches once (reused for discovery and already-exists).
   local worktree_branches
   worktree_branches="$(git worktree list --porcelain 2>/dev/null \
                         | awk '$1 == "branch" { sub("refs/heads/", "", $2); print $2 }')"
 
   if [[ -z "$branch" ]]; then
-    # Discovery: remote feature branches (exclude default + HEAD) not already
-    # checked out as a local worktree. The fetch above pruned merged-and-deleted
-    # branches, so what remains is the set of live branches shown on GitHub.
+    # Discovery: remote branches, less the default, HEAD and those already checked out.
     local use_adapter=0 crc
     if [[ -n "$CDD_ADAPTER" ]]; then
       use_adapter=1
@@ -1579,10 +1408,8 @@ cdd-worktree-resume() {
       cdd-worktree-no-adapter code-host "no PR status shown"
     fi
 
-    # Iterate full refnames and strip the full prefix: the short form of the
-    # origin/HEAD symref is "origin/HEAD" on older git but just "origin" on
-    # newer git, which would slip past a "$rb" == HEAD check and become a bogus
-    # candidate. The full refname (refs/remotes/origin/HEAD) is stable.
+    # Full refnames: the short form of origin/HEAD is "origin/HEAD" on older git but just
+    # "origin" on newer git, which would slip past the HEAD check as a bogus candidate.
     local candidates=() rb
     while IFS= read -r rb; do
       rb="${rb#refs/remotes/origin/}"
@@ -1630,7 +1457,6 @@ cdd-worktree-resume() {
     fi
   fi
 
-  # Already checked out as a worktree? Point the user at it and stop.
   if grep -qx "$branch" <<<"$worktree_branches"; then
     local existing
     existing="$(git worktree list --porcelain 2>/dev/null | awk -v ref="refs/heads/$branch" '
@@ -1646,10 +1472,8 @@ cdd-worktree-resume() {
   local worktree_path="../${repo_dir}-${branch}"
 
   if git show-ref --verify --quiet "refs/heads/$branch"; then
-    # Local branch already exists (no worktree yet): attach it.
     git worktree add "$worktree_path" "$branch" || return 1
   else
-    # Create a local branch tracking the existing remote branch.
     git worktree add --track -b "$branch" "$worktree_path" "origin/$branch" || return 1
   fi
   cd "$worktree_path" || return 1
@@ -1657,17 +1481,14 @@ cdd-worktree-resume() {
 
   echo
   echo "Resumed worktree for '$branch' on origin/$branch (now in $worktree_path)."
-  # Fetch + materialize the handoff/plan/state from refs/cdd/<branch> if it was synced.
   if ! cdd-worktree-materialize-ref "$branch"; then
     echo "No synced task ref (refs/cdd/$branch); handoff, plan and state not transferred."
     echo "Task-ref sync is off unless the machine that ran the task set: git config cdd.syncTaskRef true (private repos only)."
     echo "Review-side commands don't need them; to run /cdd-implement here, copy the plan file over first."
   fi
-  # A task parked at plan_written has an approved plan on disk and no code yet, so it
-  # resumes into the implementation half of the split rather than into a review-side
-  # command. Read the record directly rather than shelling out to cdd-state: this
-  # helper already derives the same path in cdd-worktree, and staying self-contained
-  # keeps the two separately-installed helpers independent at runtime.
+  # At plan_written there is an approved plan and no code yet, so resume into
+  # /cdd-implement. Read the record directly, not through cdd-state: the two helpers install
+  # separately and stay independent at runtime.
   local stage="" lane="" repo_name_r state_r
   repo_name_r="$(basename "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")")"
   state_r="$HOME/.cdd/handoffs/${repo_name_r}/${branch}.state.json"
@@ -1675,10 +1496,8 @@ cdd-worktree-resume() {
     stage="$(jq -r '.stage // empty' "$state_r" 2>/dev/null)"
     lane="$(jq -r '.lane // empty' "$state_r" 2>/dev/null)"
   fi
-  # The lane test comes first: a small-change task that has not been built yet sits at
-  # `scoped`, which would otherwise fall through to the review-side guidance and send
-  # the user to open a PR on a task with no work in it. A small task that took the
-  # off-ramp into /cdd-plan is at `plan_written` and falls through correctly.
+  # The lane first: an unbuilt small-change task sits at `scoped`, and would otherwise be
+  # sent to open a PR with no work in it. One that moved to /cdd-plan is at `plan_written`.
   if [[ "$lane" == "small" && "$stage" == "scoped" && -f .claude/commands/cdd-small-change.md ]]; then
     echo "Next: start Claude Code here and run /cdd-small-change (this task is on the small-change lane)."
     next="/cdd-small-change"
@@ -1691,7 +1510,7 @@ cdd-worktree-resume() {
   if (( no_launch )); then
     printf 'worktree: %s\nnext:%s\n' "$PWD" "${next:+ $next}"
   elif (( ${#launcher[@]} )); then
-    # Launched without CLAUDE_CODE_CHILD_SESSION, as in cdd-worktree (shell-helpers.md).
+    # Without CLAUDE_CODE_CHILD_SESSION, as in cdd-worktree.
     ( unset CLAUDE_CODE_CHILD_SESSION; "${launcher[@]}" ${next:+"$next"} )
   fi
 }
@@ -1792,11 +1611,9 @@ cdd-retrofit-at-stop() {
   ( cd "$checkout" && unset CLAUDE_CODE_CHILD_SESSION && claude "/cdd-retrofit $target" )
 }
 
-# Whether the helpers under <tools-dir> differ from the install: returns 0 iff any of its
-# cdd-worktree.sh, cdd-state.sh or adapters/*/*.sh (those present) is not byte-identical
-# to its counterpart under ~/.cdd/tools/ — a missing counterpart counts as different.
-# Content, never a recorded version (§2.8). Extra installed files never count: install
-# deletes nothing, so they would differ forever.
+# Whether the helpers under <tools-dir> differ from the install: 0 iff any is missing or not
+# byte-identical there. Content, never a recorded version (§2.8). Extra installed files
+# never count: install deletes nothing, so they would differ forever.
 cdd-worktree-tools-differ() {
   local dir="$1" inst="$HOME/.cdd/tools" f
   shopt -s nullglob
@@ -1811,15 +1628,12 @@ cdd-worktree-tools-differ() {
   return 1
 }
 
-# `cdd-worktree.sh sync`: what the checkout's post-merge / post-rewrite hook runs (see
-# cdd-worktree-install-hooks), with cwd = the worktree's top level. When the pull landed
-# on the default branch and left this checkout's tools/ differing from the install, it
-# re-runs the install from here (which installs both helpers) and prints one line; otherwise it prints nothing and
-# changes nothing. Pulls on other branches (a feature worktree's /cdd-merge-base shares
-# the hook) never install. Always returns 0: a hook must never fail the git command.
+# `cdd-worktree.sh sync`: run by the checkout's post-merge / post-rewrite hook. When a pull
+# landed on the default branch and changed tools/, re-run the install and print one line;
+# otherwise do nothing, silently. Always returns 0: a hook must never fail the git command.
 #
-# The default branch comes from git alone, not cdd-worktree-default-branch: that one
-# resolves the code-host adapter and would announce it inside every pull.
+# The default branch comes from git alone: cdd-worktree-default-branch would announce the
+# code-host adapter inside every pull.
 cdd-worktree-sync() {
   local top ref default_branch
   top="$(git rev-parse --show-toplevel 2>/dev/null)" || return 0
@@ -1841,14 +1655,10 @@ cdd-worktree-sync() {
   return 0
 }
 
-# Write the managed sync hooks (post-merge, post-rewrite: between them every `git pull`
-# variant) into the CDD checkout at <top>, so a pull of the default branch keeps the
-# install current. Called by install only when it runs from a CDD git checkout. The
-# hooks dir is the common one, shared by every worktree of the clone. Never overwrites a
-# hook it did not write (no marker line): it says what to add instead. Under
-# core.hooksPath it writes nothing and says so. A hook is replaced by rename, never
-# rewritten in place, so a hook running this very install (via sync) keeps reading
-# its old file.
+# Write the sync hooks (post-merge, post-rewrite: between them every `git pull` variant)
+# into the CDD checkout at <top>. Never overwrites a hook without the marker line, and
+# writes nothing under core.hooksPath; both say so. A hook is replaced by rename, never
+# rewritten in place: the running hook may be the one that called this install.
 cdd-worktree-install-hooks() {
   local top="$1" hooks_dir name hook tmp
   local marker="# Managed by cdd-worktree.sh install (CDD toolchain sync)"
@@ -1866,8 +1676,7 @@ cdd-worktree-install-hooks() {
       continue
     fi
     tmp="$(mktemp "$hook.XXXXXX")" || continue
-    # The hook stays a stable few lines: all logic is in the checkout's own `sync`, so a
-    # pull always runs the code it just pulled.
+    # All logic is in the checkout's own `sync`, so a pull runs the code it just pulled.
     cat >"$tmp" <<HOOK
 #!/bin/sh
 ${marker} -- regenerated on each install.
@@ -1896,15 +1705,10 @@ HOOK
   return 0
 }
 
-# `cdd-worktree.sh update`: bring the install up to date with upstream main, for a
-# machine with no CDD checkout (or one that wants it now) -- and the first install on
-# such a machine, after a curl of this one file: a missing installed counterpart counts
-# as different, so everything gets installed. On demand only — no command
-# ever reaches the network on its own. Fetches just tools/ (a shallow, blobless, sparse
-# clone into a temp dir), compares it with the install, and runs the normal install
-# from that clone when anything differs. One result line; an unreachable upstream is
-# one line, exit 1, and changes nothing. CDD_UPSTREAM_URL overrides the upstream (a test
-# knob: the toolchain-sync gate points it at a local stub).
+# `cdd-worktree.sh update`: bring the install up to date with upstream main, or do the first
+# install after a curl of this one file. For a machine with no CDD checkout; on demand only.
+# Prints one result line; an unreachable upstream exits 1 and changes nothing.
+# CDD_UPSTREAM_URL is a test knob: the toolchain-sync gate points it at a local stub.
 cdd-worktree-update() {
   local url="${CDD_UPSTREAM_URL:-https://github.com/drabaioli/cdd.git}" tmp rc=0 first=0
   [[ -f "$HOME/.cdd/tools/cdd-state.sh" ]] || first=1
@@ -1918,7 +1722,7 @@ cdd-worktree-update() {
   if ! cdd-worktree-tools-differ "$tmp/cdd/tools"; then
     echo "CDD helpers are up to date with upstream main."
   elif bash "$tmp/cdd/tools/cdd-worktree.sh" install >/dev/null; then
-    # Installing from the clone also hooks the clone itself; harmless, it is deleted below.
+    # This also hooks the clone itself; harmless, it is deleted below.
     if (( first )); then
       echo "Installed the CDD helpers from upstream main; open a new shell so the commands are available."
     else
@@ -1932,22 +1736,20 @@ cdd-worktree-update() {
   return "$rc"
 }
 
-# Install this helper to its stable home and wire it into the user's shells.
-# Run directly (`tools/cdd-worktree.sh install`), never sourced. Idempotent.
+# Install this helper to its stable home and wire it into the user's shells. Run directly,
+# never sourced. Idempotent.
 cdd-worktree-install() {
   if [[ $# -gt 0 && "$1" != "install" ]]; then
     echo "usage: cdd-worktree.sh [install|update|sync]" >&2
     return 2
   fi
-  # The one moment a human is watching: refuse, before writing anything, on a machine
-  # missing a required tool (process doc §2.18).
+  # Refuse before writing anything (process doc §2.18).
   cdd-require cdd-worktree git bash jq claude || return 4
 
   local dest_dir="$HOME/.cdd/tools"
   local dest="$dest_dir/cdd-worktree.sh"
   mkdir -p "$dest_dir" "$HOME/.cdd/handoffs"
 
-  # Copy this running script to the stable home, unless we're already it.
   local src src_dir
   src="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
   src_dir="$(dirname "$src")"
@@ -1959,19 +1761,16 @@ cdd-worktree-install() {
     echo "Helper already at $dest (running from the installed copy)."
   fi
 
-  # One installer: the state helper ships beside this one (issue #150). Its stdout is
-  # folded into one line; its stderr (notes, a refusal's reason) still shows.
+  # The state helper's stdout is folded into one line; its stderr (notes, a refusal's
+  # reason) still shows.
   if [[ -f "$src_dir/cdd-state.sh" ]]; then
     bash "$src_dir/cdd-state.sh" install >/dev/null || return $?
     echo "Installed helper: $dest_dir/cdd-state.sh"
   fi
 
-  # Copy the shipped capability adapters beside it, as a machine-global LIBRARY at
-  # ~/.cdd/tools/adapters/<cap>/<backend>.sh -- deliberately not a resolution-ladder
-  # rung (that is ~/.cdd/adapters/<cap>), so installing binds no project. A project
-  # binds by committing a .cdd/<cap> shim that execs a library file (ADR 0011).
-  # Newest wins: shipped files are overwritten, nothing is deleted. Nothing to copy
-  # when running from the installed copy (the library is already its sibling).
+  # A LIBRARY for the committed .cdd/<cap> shims to exec, deliberately not the machine rung
+  # ~/.cdd/adapters/<cap>, so installing binds no project (ADR 0011). Shipped files are
+  # overwritten, nothing is deleted. The installed copy has nothing to copy from.
   local lib_dir="$dest_dir/adapters" a rel lib_count=0
   if [[ "$src_dir" != "$dest_dir" && -d "$src_dir/adapters" ]]; then
     shopt -s nullglob
@@ -1986,8 +1785,7 @@ cdd-worktree-install() {
     echo "Installed adapter library: $lib_dir ($lib_count adapter(s))"
   fi
 
-  # A lone copy (a curl of this one file) installs only itself: name what is missing
-  # and the one command that fetches the rest.
+  # A lone copy (a curl of this one file) installs only itself.
   local missing=""
   [[ -f "$dest_dir/cdd-state.sh" ]] || missing="cdd-state.sh"
   [[ -d "$lib_dir" ]] || missing="${missing:+$missing and }the adapter library (adapters/)"
@@ -1995,23 +1793,20 @@ cdd-worktree-install() {
     echo "Note: not installed: $missing (nothing beside $src to install it from); fetch the rest with: bash ~/.cdd/tools/cdd-worktree.sh update" >&2
   fi
 
-  # Run from a CDD git checkout, hook it so a pull of its default branch keeps this
-  # install current (cdd-worktree-install-hooks). -ef, not a string compare: $src is
-  # built from the logical pwd, --show-toplevel answers the physical path. Never from
-  # the installed copy, nor from a copy of tools/ that merely sits inside some repo.
+  # Hook the CDD checkout this runs from, never the installed copy nor a copy of tools/ that
+  # merely sits inside some repo. -ef, not a string compare: $src is built from the logical
+  # pwd, --show-toplevel answers the physical path.
   local src_top
   src_top="$(git -C "$src_dir" rev-parse --show-toplevel 2>/dev/null)" || src_top=""
   if [[ -n "$src_top" && "$src_top/tools/cdd-worktree.sh" -ef "$src" ]]; then
     cdd-worktree-install-hooks "$src_top"
   fi
 
-  # Wire each shell rc that exists; create ~/.bashrc if neither exists so there
-  # is always at least one entry point.
+  # With no shell rc at all, create ~/.bashrc so there is an entry point.
   local marker_begin="# --- CDD worktree helper (managed by cdd-worktree.sh install) BEGIN ---"
   local marker_end="# --- CDD worktree helper END ---"
-  # Match the ACTIVE source line (anchored to line start, so a commented-out
-  # copy can't match) rather than the bare marker, so `install` can tell a live
-  # block from one disabled by commenting and re-enable the latter.
+  # Match the ACTIVE source line, not the marker, so `install` can repair a block disabled
+  # by commenting.
   # shellcheck disable=SC2016
   local active_re='^[[:space:]]*\[\[ -f "\$HOME/\.cdd/tools/cdd-worktree\.sh" \]\] && source'
   local rc rcs=()
@@ -2027,9 +1822,8 @@ cdd-worktree-install() {
       continue
     fi
     if grep -qF "$marker_begin" "$rc" 2>/dev/null; then
-      # A managed block is present but inactive: strip it, then re-append a
-      # fresh active block below. index() matches the marker even when the
-      # line is commented ("## # --- … BEGIN ---" still contains the marker).
+      # Present but inactive: strip it, then re-append below. index() also matches a
+      # commented marker.
       local tmp
       tmp="$(mktemp "${rc}.XXXXXX")" || return 1
       awk -v b="$marker_begin" -v e="$marker_end" '
@@ -2049,13 +1843,9 @@ RCBLOCK
     echo "Wired: $rc"
   done
 
-  # Expose the commands on PATH too: the rc `source` line only reaches
-  # interactive shells, so a non-interactive shell (e.g. Claude Code's Bash
-  # tool) would otherwise get "command not found". The three cwd-changing
-  # commands ship a shim that FAILS LOUDLY instead of dispatching — a shim runs
-  # in a subshell and can't change the caller's cwd, so dispatching would
-  # silently strand the caller. cdd-worktree-list changes no cwd, so it keeps a
-  # real source+dispatch shim.
+  # PATH shims, because the rc line reaches only interactive shells. The three cwd-changing
+  # commands get one that FAILS LOUDLY: a shim cannot change its caller's cwd, so dispatching
+  # would silently strand the caller.
   local bin_dir="$HOME/.local/bin" cmd
   mkdir -p "$bin_dir"
   for cmd in cdd-worktree cdd-worktree-resume cdd-worktree-done; do
@@ -2102,8 +1892,7 @@ SHIM
     *) echo "Note: $bin_dir is not on your PATH; add it so the cdd-worktree* commands resolve everywhere." >&2 ;;
   esac
 
-  # Migrate handoffs from the old location: copy each project subtree that isn't
-  # already present, leaving the originals in place.
+  # Migrate handoffs from the old location, leaving the originals in place.
   local old="$HOME/.claude-handoffs"
   if [[ -d "$old" ]]; then
     local migrated=0 proj name
@@ -2122,9 +1911,8 @@ SHIM
   echo "Done. Open a new shell (or 'source' your rc) so cdd-worktree* are available."
 }
 
-# Dual-mode: when executed directly, run the installer (or `update` / `sync`); when
-# sourced, only the functions above are defined. The explicit exit is load-bearing:
-# `update` run as `bash ~/.cdd/tools/cdd-worktree.sh update` overwrites this very file,
+# Executed directly: run the installer, `update` or `sync`. Sourced: only define the
+# functions above. The explicit exit is load-bearing: `update` overwrites this very file,
 # and bash reads a script as it goes, so it must never read past this block afterwards.
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
   case "${1:-}" in

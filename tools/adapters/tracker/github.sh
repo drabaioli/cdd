@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # CDD tracker capability adapter — GitHub backend (the reference implementation).
 #
-# Contract: doc/architecture/capability-adapters.md. Workflow-level rules: process
-# doc §2.16. Nothing here re-decides either; this file implements them against `gh`.
+# Contract: doc/architecture/capability-adapters.md. Workflow rules: process doc §2.16.
 #
 # Usage:
 #   tools/adapters/tracker/github.sh describe
@@ -13,18 +12,10 @@
 #   tools/adapters/tracker/github.sh issue-comment <ref> --body <body>
 #   tools/adapters/tracker/github.sh issue-close-token <ref>
 #
-# A project binds to it with a committed `.cdd/tracker` shim that execs the copy
-# `cdd-worktree.sh install` puts in the adapter library, via $HOME so the binding
-# names no machine's checkout (ADR 0011). `bootstrap-cdd-project.sh --tracker github`
-# writes it; its core is:
-#
-#   #!/usr/bin/env bash
-#   exec "$HOME/.cdd/tools/adapters/tracker/github.sh" "$@"
-#
-# It deliberately never installs itself as a resolution-ladder RUNG (unlike
-# cdd-worktree.sh / cdd-state.sh, it has no install verb): the machine rung binds every
-# repository on the machine, GitHub or not, so only a project's shim should bind it. The
-# library copy is not a rung, so it binds nothing until a project's shim points at it.
+# A project binds to it with the committed `.cdd/tracker` shim that
+# `bootstrap-cdd-project.sh --tracker github` writes (ADR 0011). It never installs itself
+# as a resolution-ladder rung: the machine rung binds every repository on the machine,
+# GitHub or not.
 #
 # Exit codes (contract-wide): 0 ok, 1 operation failed, 2 usage error,
 # 3 verb unsupported by this backend, 4 not configured / auth missing.
@@ -34,27 +25,20 @@ set -euo pipefail
 CONTRACT_VERSION=1
 BACKEND="github"
 REF_PATTERN='^#?[0-9]+$'
-# `describe` is excluded from this list by the contract: it is mandatory for every
-# adapter, so declaring it would be redundant. GitHub has no workflow states beyond
-# open/closed, which is all `issue-transition` needs: the post-merge close in
-# cdd-worktree-done / -gc calls it on every backend, GitHub included.
+# The contract excludes `describe` from this list.
 DECLARED_VERBS='["issue-read","issue-list","issue-create","issue-transition","issue-comment","issue-close-token"]'
 
 err() { printf '%s\n' "$*" >&2; }
 
-# Minimal JSON string escaping for the one field whose value comes from outside this
-# file (create_target, derived from the origin URL). Escapes backslash and quote and
-# strips control characters, which cannot appear unescaped inside a JSON string.
+# Escape a value from outside this file for a JSON string: backslash and quote escaped,
+# control characters stripped.
 json_escape() {
   printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/[[:cntrl:]]//g'
 }
 
-# Normalize a reference to the bare number GitHub uses. Accepts `42` and `#42`, and
-# publishes the result in $REF. It sets a global rather than printing, deliberately:
-# called as `$(normalize_ref ...)` its `exit 2` would kill only the command
-# substitution's subshell, and the caller would sail on into the backend with an empty
-# ref and report the wrong exit code. Usage errors exit 2 here, BEFORE any backend
-# contact — the contract requires argument validation to precede authentication.
+# Normalize `42` or `#42` to the bare number, in $REF. A global, not printed output: called
+# as `$(normalize_ref ...)` its `exit 2` would kill only the subshell, and the caller would
+# go on with an empty ref. Usage errors must exit 2 before any backend contact (contract).
 REF=""
 normalize_ref() {
   local ref="${1-}"
@@ -69,8 +53,7 @@ normalize_ref() {
   REF="${ref#\#}"
 }
 
-# Exit 4 with an actionable line rather than failing, per the contract. Never reached
-# by `describe`, which is hermetic, nor by a usage error, which has already exited 2.
+# Exit 4 per the contract. Call it only after argument checks, and never from `describe`.
 require_gh() {
   if ! command -v gh >/dev/null 2>&1; then  # posture: per-adapter
     err "the GitHub CLI (\`gh\`) is not installed or not on PATH; install it from https://cli.github.com and re-run"
@@ -83,14 +66,10 @@ require_gh() {
 }
 
 # --- describe ----------------------------------------------------------------
-# Hermetic by contract: no network, no auth, always exit 0. Everything it reports is
-# either a constant in this file or derived from the local git config, so it stays
-# answerable on a machine with no credentials at all — which is what makes an offline
-# conformance gate possible.
+# Hermetic by contract: no network, no auth, always exit 0.
 verb_describe() {
   local url target='' escaped
-  # `git remote get-url` is local (it reads .git/config); a failure just means no
-  # origin, in which case create_target is OMITTED rather than emitted as null.
+  # With no origin, create_target is omitted, never null.
   if url="$(git remote get-url origin 2>/dev/null)" && [[ -n "$url" ]]; then
     # git@host:owner/repo.git | https://host/owner/repo.git | ssh://git@host/owner/repo
     target="${url%.git}"
@@ -109,14 +88,8 @@ verb_describe() {
 }
 
 # --- issue-read ---------------------------------------------------------------
-# `gh`'s payload needs three fixes to meet the contract: `state` arrives uppercase
-# (OPEN/CLOSED) and must be normalized while `state_raw` keeps the native value;
-# `labels` is an array of OBJECTS, so a naive passthrough would emit the wrong shape;
-# and `assignees` is a list where the contract wants one optional `assignee`, omitted
-# rather than nulled when there is none. `id` (the GraphQL node id) genuinely differs
-# from `ref` on GitHub, so both are emitted. `raw` is contract-optional and skipped:
-# every caller here is an LLM session, and a duplicate of the whole payload is context
-# nobody reads.
+# `id` is the GraphQL node id. The contract's optional `raw` is skipped: every caller is an
+# LLM session, and a second copy of the payload is context nobody reads.
 verb_issue_read() {
   local ref="$1" out
   require_gh
@@ -143,7 +116,7 @@ verb_issue_read() {
 }
 
 # --- issue-list ---------------------------------------------------------------
-# Open items only, per the contract. An empty list is `[]` and exit 0, not an error.
+# Open items only. Empty is `[]`, not an error.
 verb_issue_list() {
   local out
   require_gh
@@ -164,9 +137,8 @@ verb_issue_list() {
 }
 
 # --- issue-create -------------------------------------------------------------
-# `gh issue create` prints the issue URL on stdout, not JSON, so `ref` comes from the
-# trailing path segment. It reports no node id, and the contract says omit rather than
-# null, so `id` is absent here while `issue-read` carries it.
+# `gh issue create` prints the issue URL, not JSON, so `ref` is its last path segment. It
+# reports no node id, so `id` is omitted here.
 verb_issue_create() {
   local title='' body='' url out
   while [[ $# -gt 0 ]]; do
@@ -186,8 +158,8 @@ verb_issue_create() {
     err "could not create the GitHub issue (no access, or the request failed)"
     exit 1
   fi
-  # `|| true`: under `set -e` + `pipefail` a grep that matches nothing would abort the
-  # script at the assignment, taking the actionable message below with it.
+  # `|| true`: under `set -e` + `pipefail` a grep with no match would abort here, before
+  # the message below.
   url="$(printf '%s' "$out" | grep -oE 'https://[^[:space:]]+/issues/[0-9]+' | tail -1 || true)"
   if [[ -z "$url" ]]; then
     err "the GitHub CLI created something but printed no issue URL; check the repository manually"
@@ -197,11 +169,9 @@ verb_issue_create() {
 }
 
 # --- issue-transition ---------------------------------------------------------
-# GitHub's two states map one-to-one onto the normalized ones (CLOSED <-> closed,
-# OPEN <-> open). The current state is read first rather than trusting `gh issue
-# close`'s own handling of an already-closed issue: already in the target state is a
-# no-op, exit 0 with `changed: false`, which is how a caller tells "closed now" from
-# "was already closed" (the PR's `Closes #NN` usually got there first).
+# The current state is read first: already there is a no-op, exit 0 with `changed: false`,
+# so a caller can tell "closed now" from "was already closed" (usually by the PR's
+# `Closes #NN`).
 verb_issue_transition() {
   local ref="$1" want="$2" current target_raw action
   if [[ "$want" == closed ]]; then target_raw=CLOSED action=close; else target_raw=OPEN action=reopen; fi
@@ -223,8 +193,8 @@ verb_issue_transition() {
 }
 
 # --- issue-comment ------------------------------------------------------------
-# `gh issue comment` prints the new comment's URL on stdout, not JSON. The comment is
-# posted either way, so a missing URL is not a failure: `url` is just omitted.
+# `gh issue comment` prints the comment's URL, not JSON. The comment is posted even if no
+# URL is found, so `url` is then just omitted.
 verb_issue_comment() {
   local ref="$1" body="$2" out url
   require_gh
@@ -232,7 +202,7 @@ verb_issue_comment() {
     err "could not comment on GitHub issue #$ref (no such issue, no access, or the request failed)"
     exit 1
   fi
-  # `|| true`: under `set -e` + `pipefail` a grep that matches nothing would abort here.
+  # `|| true`: as in issue-create.
   url="$(printf '%s' "$out" | grep -oE 'https://[^[:space:]]+' | tail -1 || true)"
   if [[ -n "$url" ]]; then
     printf '{"ref":"%s","url":"%s"}\n' "$ref" "$(json_escape "$url")"
@@ -242,16 +212,14 @@ verb_issue_comment() {
 }
 
 # --- issue-close-token --------------------------------------------------------
-# Purely local: the token is a property of the backend's commit-message syntax, not of
-# any particular issue, so this verb contacts nothing and needs no credentials.
+# Purely local: contacts nothing, needs no credentials.
 verb_issue_close_token() {
   printf '{"ref":"%s","token":"Closes #%s"}\n' "$1" "$1"
 }
 
 # --- dispatch -----------------------------------------------------------------
-# Dispatch happens first, before any backend work, so an unknown verb is 3 and a bad
-# argument is 2 even on a machine with no `gh` and no credentials. The conformance
-# gate's verb probe depends on exactly this ordering.
+# Before any backend work: an unknown verb must be 3 and a bad argument 2 even with no `gh`
+# and no credentials. The conformance gate depends on this order.
 VERB="${1-}"
 [[ $# -gt 0 ]] && shift
 

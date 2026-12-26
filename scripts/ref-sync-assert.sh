@@ -1,29 +1,13 @@
 #!/usr/bin/env bash
-# End-to-end smoke for the per-task ref sync (issue #22) against a local bare repo.
+# End-to-end smoke for the per-task ref sync (issue #22; opt-in, ADR 0022): `cdd-state` on
+# machine A pushes refs/cdd/<branch>, and `cdd-worktree-resume` on machine B materializes the
+# handoff, the plan file and the state record from it. A local `git init --bare` stands in for
+# `origin`, and clones with separate $HOME dirs for the machines.
 #
-# The real cross-machine flow is hard to exercise in CI, so this stands in a local
-# `git init --bare` for `origin` and two clones with separate $HOME dirs as
-# "machine A" and "machine B". It sources both helpers (tools/cdd-state.sh and
-# tools/cdd-worktree.sh) and asserts:
-#   - the sync is opt-in (ADR 0022): with `cdd.syncTaskRef` unset, `seed` writes the
-#     local record and pushes no refs/cdd/* ref; a non-boolean value warns (naming
-#     the key) and still pushes nothing
-#   - with `git config cdd.syncTaskRef true` on the clone (the per-clone form),
-#     `cdd-state seed`/`set` on machine A push refs/cdd/<branch> to origin
-#   - `cdd-worktree-resume <branch>` on a fresh machine B materializes the handoff
-#     (byte-for-byte), the plan file (process doc 2.15) and the state record (at the
-#     advanced stage), no `claude`
-#   - most-advanced-stage wins: a more-advanced ref overwrites a stale local record,
-#     a more-advanced local record is kept, and a present local handoff is never
-#     clobbered (it is immutable after seed)
-#   - the plan file travels WITH the state record, since unlike the handoff it is
-#     mutable: taken when the ref's record wins, kept when the local record wins
-#   - the no-ref path still resumes cleanly (materializes nothing, exits 0) and its
-#     message names the `cdd.syncTaskRef` setting
+# On resume the most advanced stage wins. The plan file travels WITH the state record, being
+# mutable; a local handoff, immutable after seed, is never clobbered.
 #
-# Usage: scripts/ref-sync-assert.sh
-# Takes no arguments; it provisions and tears down its own temp tree. Requires jq
-# (cdd-state stops without it).
+# Usage: scripts/ref-sync-assert.sh   (provisions and tears down its own temp tree)
 
 set -euo pipefail
 
@@ -37,8 +21,7 @@ pass() { echo "ok: $*"; }
 [[ -f "$HELPER_WT" ]] || fail "helper not found: $HELPER_WT"
 [[ -f "$HELPER_STATE" ]] || fail "helper not found: $HELPER_STATE"
 
-# jq is required: without it the helper skips the ref sync, leaving nothing to test. A
-# missing tool is a failure, never a skip (scripts/ci.sh).
+# A missing tool is a failure, never a skip (scripts/ci.sh).
 command -v jq >/dev/null 2>&1 || fail "jq is required and not installed"
 
 WORK="$(mktemp -d)"
@@ -90,9 +73,8 @@ git clone -q "$WORK/origin.git" "$WORK/seed" 2>/dev/null  # empty-repo warning i
   git push -q -u origin "$FEATURE_NO"
 )
 
-# The handoff dir is $HOME/.cdd/handoffs/<repo>/, where <repo> is the clone's own
-# directory basename (derived from the git common dir). Each machine has its own
-# HOME and clone, so their repo names differ — the ref is keyed only by branch.
+# <repo> in the handoff dir is the clone's own directory basename, so the machines' repo names
+# differ: the ref is keyed only by branch.
 handoff_dir() { printf '%s/.cdd/handoffs/%s' "$1" "$(basename "$2")"; }
 
 # Run cdd-state in a clone with a given HOME. $1=clone, $2=HOME, then the command.
@@ -127,8 +109,7 @@ git clone -q "$WORK/origin.git" "$WORK/machineA"
 DIR_A="$(handoff_dir "$HOME_A" "$WORK/machineA")"
 mkdir -p "$DIR_A"
 
-# 2a. Off by default (ADR 0022): with cdd.syncTaskRef unset, a seed writes the local
-# record and pushes nothing.
+# 2a. Off by default: a seed writes the local record and pushes nothing.
 printf '# Task: %s\n\nSync-off handoff.\n' "$FEATURE_OFF" > "$DIR_A/$FEATURE_OFF.md"
 run_state "$WORK/machineA" "$HOME_A" seed "$FEATURE_OFF" >/dev/null 2>&1 \
   || fail "cdd-state seed failed on machine A with the sync off"
@@ -165,8 +146,8 @@ grep -q "refs/cdd/$FEATURE" < <(git -C "$WORK/machineA" ls-remote origin "refs/c
 pass "seed pushed refs/cdd/$FEATURE to origin (with base_branch)"
 
 git -C "$WORK/machineA" switch -q "$FEATURE"
-# The plan file is written by /cdd-plan after seed, so the `set` that follows it is what
-# first carries it onto the ref — exactly the ordering the real workflow has.
+# The plan file is written by /cdd-plan after seed, so the `set` that follows it is what first
+# carries it onto the ref.
 PLAN_A="$DIR_A/$FEATURE.plan.md"
 printf '# Plan: %s\n\n## Summary\n- one line\n\n## Dead ends\nNone\n' "$FEATURE" > "$PLAN_A"
 run_state "$WORK/machineA" "$HOME_A" set implementation_done >/dev/null 2>&1 \
@@ -176,7 +157,7 @@ run_state "$WORK/machineA" "$HOME_A" set implementation_done >/dev/null 2>&1 \
   || fail "machine A state did not advance to implementation_done"
 pass "set advanced the state and refreshed the ref"
 
-# 3. Machine B: fresh clone materializes handoff (byte-for-byte) + advanced state.
+# 3. Machine B: a fresh clone materializes everything.
 HOME_B="$WORK/homeB"
 git clone -q "$WORK/origin.git" "$WORK/machineB"
 DIR_B="$(handoff_dir "$HOME_B" "$WORK/machineB")"
@@ -201,8 +182,7 @@ cmp -s "$PLAN_A" "$DIR_B/$FEATURE.plan.md" \
 [[ ! -s "$CLAUDE_STUB_LOG" ]] || fail "resume must not launch claude"
 pass "resume materialized handoff + plan byte-for-byte, advanced state, base_branch and lane, no claude"
 
-# 4. Most-advanced wins (ref ahead): a stale local record is overwritten, and a
-#    pre-existing local handoff is preserved (immutable after seed).
+# 4. Ref ahead: a stale local record is overwritten, a pre-existing local handoff preserved.
 HOME_C="$WORK/homeC"
 git clone -q "$WORK/origin.git" "$WORK/machineC"
 DIR_C="$(handoff_dir "$HOME_C" "$WORK/machineC")"
@@ -220,12 +200,12 @@ set -e
   || fail "stale local state (plan_written) should have been overwritten by the ref"
 grep -q "LOCAL HANDOFF" "$DIR_C/$FEATURE.md" \
   || fail "present local handoff must not be clobbered by the ref"
-# The plan is mutable and travels with the record, so a winning ref brings its plan too.
+# The plan travels with the record, so a winning ref brings its plan too.
 cmp -s "$PLAN_A" "$DIR_C/$FEATURE.plan.md" \
   || fail "ref-ahead should have replaced the stale local plan with the ref's"
 pass "ref-ahead overwrites stale local state and plan, preserves local handoff"
 
-# 5. Most-advanced wins (local ahead): a more-advanced local record is kept.
+# 5. Local ahead: a more-advanced local record is kept.
 HOME_D="$WORK/homeD"
 git clone -q "$WORK/origin.git" "$WORK/machineD"
 DIR_D="$(handoff_dir "$HOME_D" "$WORK/machineD")"
@@ -244,8 +224,7 @@ grep -q "LOCAL PLAN" "$DIR_D/$FEATURE.plan.md" \
   || fail "the local plan must be kept when the local record wins (it may have been edited)"
 pass "local-ahead state record and plan are kept over a less-advanced ref"
 
-# 6. No-ref path: a branch with no refs/cdd/* still resumes cleanly, materializes
-#    nothing, and exits 0.
+# 6. No-ref path: still resumes cleanly, materializing nothing.
 HOME_E="$WORK/homeE"
 git clone -q "$WORK/origin.git" "$WORK/machineE"
 DIR_E="$(handoff_dir "$HOME_E" "$WORK/machineE")"

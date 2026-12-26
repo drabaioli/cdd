@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # CDD tracker capability adapter — GitLab backend (curl + jq, REST API v4).
 #
-# Contract: doc/architecture/capability-adapters.md. Workflow-level rules: process
-# doc §2.16. Nothing here re-decides either; this file implements them against GitLab.
+# Contract: doc/architecture/capability-adapters.md. Workflow rules: process doc §2.16.
 #
 # Usage:
 #   tools/adapters/tracker/gitlab.sh describe
@@ -13,27 +12,18 @@
 #   tools/adapters/tracker/gitlab.sh issue-comment <ref> --body <body>
 #   tools/adapters/tracker/gitlab.sh issue-close-token <ref>
 #
-# Configuration is environment variables only — no config file, nothing read from disk.
-# The same three the GitLab code-host adapter reads:
+# Configuration is environment variables only, the same three as the GitLab code-host
+# adapter:
 #   GITLAB_URL      optional; the instance, default https://gitlab.com. A self-managed
 #                   host, with a sub-path root if it has one (https:// may be left off)
 #   GITLAB_PROJECT  the project's path, e.g. group/project or group/sub/project
 #   GITLAB_TOKEN    a personal, project or group access token with the `api` scope;
 #                   lives in the user's shell, never in a file
 #
-# A project binds to it with a committed `.cdd/tracker` shim that exports only the
-# non-secret coordinates — the token stays in the user's shell — and execs the copy
-# `cdd-worktree.sh install` puts in the adapter library (ADR 0011).
-# `bootstrap-cdd-project.sh --tracker gitlab --gitlab-project group/project` writes it;
-# its core is:
-#
-#   #!/usr/bin/env bash
-#   export GITLAB_URL='https://gitlab.com' GITLAB_PROJECT='group/project'
-#   exec "$HOME/.cdd/tools/adapters/tracker/gitlab.sh" "$@"
-#
-# It never installs itself as a resolution-ladder rung, for the Jira adapter's reason:
-# a GitLab binding is per-project by nature (an instance and a project path), so a
-# machine rung has nothing sensible to point at.
+# A project binds to it with the committed `.cdd/tracker` shim that
+# `bootstrap-cdd-project.sh --tracker gitlab --gitlab-project group/project` writes, which
+# exports only the non-secret coordinates (ADR 0011). It never installs itself as a
+# resolution-ladder rung: a GitLab binding is per project.
 #
 # Exit codes (contract-wide): 0 ok, 1 operation failed, 2 usage error,
 # 3 verb unsupported by this backend, 4 not configured / auth missing.
@@ -42,28 +32,24 @@ set -euo pipefail
 
 CONTRACT_VERSION=1
 BACKEND="gitlab"
-# A GitLab issue's project-scoped number (its iid), GitLab's own `#42` handle. The same
-# shape as GitHub's; only one tracker resolves per project, so they never compete.
+# A GitLab issue's project-scoped number (its iid). The same shape as GitHub's, but only
+# one tracker resolves per project.
 REF_PATTERN='^#?[0-9]+$'
-# A project path: namespace segments, then the project, separated by `/`.
 PROJECT_PATTERN='^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)+$'
 DEFAULT_URL='https://gitlab.com'
-# `describe` is excluded from this list by the contract: it is mandatory for every
-# adapter, so declaring it would be redundant.
+# The contract excludes `describe` from this list.
 DECLARED_VERBS='["issue-read","issue-list","issue-create","issue-transition","issue-comment","issue-close-token"]'
 
 err() { printf '%s\n' "$*" >&2; }
 
-# Minimal JSON string escaping for the values `describe` builds with printf (it must
-# not need jq, so it stays answerable on a host with nothing installed).
+# Escape a value for a JSON string. `describe` must not need jq.
 json_escape() {
   printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/[[:cntrl:]]//g'
 }
 
-# Validate a reference and publish the bare iid in $REF. A global rather than printed
-# output, for the GitHub adapter's reason: called as `$(normalize_ref ...)` its `exit 2`
-# would kill only the subshell. Usage errors exit 2 here, BEFORE any configuration check
-# or backend contact.
+# Validate a reference and put the bare iid in $REF. A global, not printed output: called as
+# `$(normalize_ref ...)` its `exit 2` would kill only the subshell. Usage errors must exit 2
+# before any configuration check or backend contact.
 REF=""
 normalize_ref() {
   local ref="${1-}"
@@ -78,9 +64,8 @@ normalize_ref() {
   REF="${ref#\#}"
 }
 
-# The instance URL, normalized: the default when unset, `https://` added to a bare host
-# (without a scheme curl would speak plain http), no trailing slash. Hermetic, so
-# `describe` uses it too.
+# The instance URL, normalized. Without a scheme curl would speak plain http. `describe`
+# uses it too, so it must stay hermetic.
 base_url() {
   local u="${GITLAB_URL:-$DEFAULT_URL}"
   u="${u%/}"
@@ -96,9 +81,8 @@ config_hint() {
   esac
 }
 
-# Exit 4 with one actionable line per missing variable. Never reached by `describe`,
-# which is hermetic, nor by a usage error, which has already exited 2. Publishes the
-# normalized instance in $GL_URL and the API root in $API.
+# Exit 4 with one line per missing variable. Call it only after argument checks, and never
+# from `describe`. Sets $GL_URL (the instance), $API (the API root) and $PROJECT_ID.
 GL_URL="" API="" PROJECT_ID=""
 require_config() {
   local v missing=0
@@ -115,7 +99,7 @@ require_config() {
   fi
   GL_URL="$(base_url)"
   API="$GL_URL/api/v4"
-  # The path form as a URL-encoded id; the validated charset leaves only `/` to encode.
+  # URL-encoded; the validated charset leaves only `/` to encode.
   PROJECT_ID="${GITLAB_PROJECT//\//%2F}"
 }
 
@@ -139,18 +123,17 @@ scratch() {
 }
 
 # gitlab_request <method> <api path> [extra curl args...]
-# Leaves the response body in $RESP and returns only on a 2xx; every failure exits 1
-# with a line on stderr. The token reaches curl as a PRIVATE-TOKEN header through
-# `--config -` on stdin, never through argv (`-H` would show it to anyone running
-# `ps`), and is never written to a file.
+# Leaves the response body in $RESP and returns only on a 2xx; any failure exits 1. The
+# token reaches curl through `--config -` on stdin, never argv (`ps` would show it) or a
+# file.
 RESP=""
 gitlab_request() {
   local method="$1" path="$2"; shift 2
   local code detail
   scratch
   RESP="$SCRATCH/resp"
-  # Escape `\` and `"` for curl's quoted config syntax; pure parameter expansion, so
-  # the token never becomes another process's argument either.
+  # Escape `\` and `"` for curl's quoted config syntax. Parameter expansion only, so the
+  # token never becomes another process's argument either.
   if ! code="$(printf 'header = "PRIVATE-TOKEN: %s"\n' "$(v="${GITLAB_TOKEN//\\/\\\\}"; printf '%s' "${v//\"/\\\"}")" |
                  curl -sS --config - -X "$method" -H 'Accept: application/json' \
                       -o "$RESP" -w '%{http_code}' "$@" "$API$path" \
@@ -173,9 +156,8 @@ gitlab_request() {
 
 # --- jq helpers ---------------------------------------------------------------
 # iso_utc: GitLab's `2016-01-04T15:31:51.081Z` -> `2016-01-04T15:31:51Z`; an explicit
-# offset (a self-managed instance may send one) is converted to UTC. Offset arithmetic
-# by hand rather than strptime("%z"), whose support is libc-dependent. Anything
-# unrecognized passes through unchanged.
+# offset (a self-managed instance may send one) becomes UTC. By hand, since strptime("%z")
+# support depends on the libc. Anything unrecognized passes through unchanged.
 # shellcheck disable=SC2016  # $c is a jq variable, not a shell one
 JQ_LIB='
 def iso_utc:
@@ -192,9 +174,8 @@ def norm_state: if . == "closed" then "closed" else "open" end;
 '
 
 # --- describe ----------------------------------------------------------------
-# Hermetic by contract: no network, no credentials, always exit 0, no jq. Everything it
-# reports is a constant here or read from the local environment; create_target is
-# OMITTED, not nulled, unless the project is set (the instance has a default).
+# Hermetic by contract: no network, no credentials, no jq, always exit 0. create_target is
+# omitted, never null, when the project is not set.
 verb_describe() {
   local target='' host
   if [[ -n "${GITLAB_PROJECT-}" ]]; then
@@ -213,11 +194,9 @@ verb_describe() {
 }
 
 # --- issue-read ---------------------------------------------------------------
-# `ref` is the iid; `id` is GitLab's global id, which differs, so both are emitted.
-# Comments are the issue's notes minus system notes ("changed the label", "closed"),
-# oldest first, one page of 100. The assignee is the first assignee's username (the
-# singular `assignee` field is deprecated), omitted when unassigned. `raw` is skipped,
-# as in the other adapters: nobody reads it.
+# `ref` is the iid, `id` GitLab's global id. Comments are the issue's notes minus system
+# notes ("changed the label"), oldest first, one page of 100. The assignee comes from
+# `assignees`: the singular `assignee` field is deprecated.
 verb_issue_read() {
   local ref="$1"
   scratch
@@ -242,8 +221,8 @@ verb_issue_read() {
 }
 
 # --- issue-list ---------------------------------------------------------------
-# Open items only, newest first, one page of up to 100 — the same cap as the other
-# adapters. Empty is `[]`, not an error.
+# Open items only, newest first, one page of 100 (the other adapters' cap). Empty is `[]`,
+# not an error.
 verb_issue_list() {
   gitlab_request GET "/projects/$PROJECT_ID/issues" --get \
     --data-urlencode 'state=opened' --data-urlencode 'order_by=created_at' \
@@ -256,8 +235,7 @@ verb_issue_list() {
 }
 
 # --- issue-create -------------------------------------------------------------
-# GitLab renders the body as Markdown, as GitHub does. It reports the global id on a
-# create, so — unlike the GitHub adapter — `id` is emitted.
+# GitLab reports the global id on a create, so `id` is emitted, unlike GitHub's.
 verb_issue_create() {
   local title="$1" body="$2"
   scratch
@@ -268,9 +246,7 @@ verb_issue_create() {
 }
 
 # --- issue-transition ---------------------------------------------------------
-# GitLab issues are `opened` or `closed`, with no workflow: `closed` is a `close` state
-# event, `open` a `reopen`. The current state is read first, so an issue already there
-# is a no-op, exit 0, reported as `changed: false` and no write.
+# The current state is read first: already there is a no-op, exit 0 with `changed: false`.
 verb_issue_transition() {
   local ref="$1" want="$2" current event
   gitlab_request GET "/projects/$PROJECT_ID/issues/$ref"
@@ -290,10 +266,8 @@ verb_issue_transition() {
 }
 
 # --- issue-comment ------------------------------------------------------------
-# A note on the issue. `id` is the note's id; `url` is the issue page anchored on it,
-# GitLab's own `#note_<id>` form. The page is the issue's own `web_url`, read first
-# rather than built: GitLab has been moving issues from `/-/issues/N` to
-# `/-/work_items/N`, and only it knows which one a project serves.
+# `url` is the issue page anchored on the new note. The page is read from GitLab, not
+# built: a project may serve `/-/issues/N` or `/-/work_items/N`.
 verb_issue_comment() {
   local ref="$1" body="$2" page
   scratch
@@ -310,17 +284,15 @@ verb_issue_comment() {
 }
 
 # --- issue-close-token --------------------------------------------------------
-# Purely local: GitLab's default closing pattern. It acts when the MR carrying it is
-# merged into the project's DEFAULT branch, and only while the project's "Auto-close
-# referenced issues on default branch" setting is on (the default).
+# Purely local. It acts only when the MR merges into the project's default branch, with
+# "Auto-close referenced issues on default branch" on (GitLab's default).
 verb_issue_close_token() {
   printf '{"ref":"%s","token":"Closes #%s"}\n' "$1" "$1"
 }
 
 # --- dispatch -----------------------------------------------------------------
-# Order per verb: arguments (exit 2), then configuration (exit 4), then tools (exit 4),
-# then the backend. So an unknown verb is 3 and a bad argument is 2 even on a machine
-# with no configuration, no curl and no network — the conformance gate depends on it.
+# Order per verb: arguments (exit 2), configuration (exit 4), tools (exit 4), then the
+# backend. The conformance gate depends on it.
 VERB="${1-}"
 [[ $# -gt 0 ]] && shift
 

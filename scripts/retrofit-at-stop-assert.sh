@@ -1,20 +1,9 @@
 #!/usr/bin/env bash
-# Smoke for cdd-retrofit-at-stop (process doc §2.8, §2.20; ADR 0048) and the stops file.
+# Smoke for cdd-retrofit-at-stop (process doc §2.8, §2.20; ADR 0048) and the stops file, against
+# a stand-in CDD repo with two upgrade stops, a stub `claude` and throwaway targets.
 #
-# Against a stand-in CDD repo with two upgrade stops, a stub `claude` and throwaway
-# targets, it asserts:
-#   - the oldest stop the target's baseline is not past is opened, detached, and claude
-#     runs there on `/cdd-retrofit <absolute target>` as one argument
-#   - a clean checkout at the stop is reused wherever it is; one with changes stops the
-#     command and is left alone; ignored files do not count as changes
-#   - the removal command is printed, works, and is never run by the helper
-#   - no stop pending, an unusable baseline, or the wrong place to run from: one line,
-#     nothing created, nothing launched
-#   - a missing `claude` stops it (exit 4) before any checkout exists; usage errors exit 2
-#   - `claude` stays shadowable by a function, runs without CLAUDE_CODE_CHILD_SESSION, and
-#     the caller's directory does not change
-#   - this repo's real stops file is well-formed, and /cdd-retrofit points at it and at the
-#     helper. Format only: CI's shallow clone does not hold the stops' history.
+# This repo's real stops file is checked for format only: CI's shallow clone does not hold the
+# stops' history.
 #
 # Usage: scripts/retrofit-at-stop-assert.sh   (no arguments; own temp tree)
 
@@ -77,8 +66,8 @@ target() {
   [[ $# -lt 2 ]] || printf '%s\n' "$2" > "$WORK/$1/.claude/cdd-baseline"
 }
 
-# run <cwd> <args...>: run the command from <cwd>, setting OUT (both streams), RC and LOG
-# (what claude was launched with). The caller's directory must survive every run.
+# run <cwd> <args...>: run the command from <cwd>, setting OUT (both streams), RC and LOG (what
+# claude was launched with). The caller's directory must survive every run.
 run() {
   local cwd="$1"
   shift
@@ -111,8 +100,8 @@ refused() {  # refused <exit code> <text the one line holds>: no launch, no new 
   [[ "$(worktrees)" == "$COUNT" ]] || fail "a worktree was created: $OUT"
 }
 
-# 1. Nothing to open, or nowhere to open it from. No checkout exists yet, so a stray one
-#    cannot hide behind a reused one.
+# 1. Nothing to open, or nowhere to open it from. No checkout exists yet, so a stray one cannot
+#    hide behind a reused one.
 COUNT="$(worktrees)"
 target past "$STOP2"
 target nobaseline
@@ -196,7 +185,7 @@ refused 1 "$DIR1"
 rm "$DIR1/untracked"
 pass "a dirty checkout stops the command and is left alone; an ignored file does not count"
 
-# 4. The printed removal command works, and is the only thing that removes the checkout.
+# 4. The printed removal command works; the helper never runs it.
 run "$CDD" "$WORK/old"
 [[ -d "$DIR1" ]] || fail "the helper removed the checkout itself"
 removal="$(grep -E '^ *git -C .* worktree remove ' <<<"$OUT")" || fail "no removal command printed: $OUT"

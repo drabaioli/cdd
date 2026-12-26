@@ -1,19 +1,6 @@
 #!/usr/bin/env bash
-# Smoke-test the bootstrapped tree at $1.
-#
-# Asserts that tools/bootstrap-cdd-project.sh produced a clean tree:
-#   - no <PROJECT_NAME> or <PROJECT_DIR> literals remain
-#   - BOOTSTRAP.md was not copied
-#   - relative markdown links in CLAUDE.md and the roadmap resolve
-#   - .claude/commands/ and .claude/agents/ contain no <...> tokens outside the whitelist
-#   - .claude/agents/ holds cdd-researcher.md, cdd-pr-opener.md and cdd-reviewer.md, and every
-#     shipped agent definition names its tools and none that can write, run a shell or spawn
-#     subagents — but Bash for cdd-pr-opener and cdd-reviewer while their guard hook is wired
-#   - cdd-researcher has no file tools, and .claude/settings.json pre-approves WebFetch
-#     only through the hook that names it, never with a bare allow rule
-#   - the test-guard hook .claude/hooks/cdd-test-guard.sh is present and wired in
-#     .claude/settings.json on the Edit and Write tools
-#   - the baseline marker .claude/cdd-baseline is present and well-formed
+# Smoke-test the tree tools/bootstrap-cdd-project.sh rendered at $1: placeholders, links, tokens,
+# read-only agent definitions, wired hooks and the baseline marker.
 #
 # Usage: scripts/template-smoke-assert.sh /path/to/bootstrapped/tree
 
@@ -40,9 +27,8 @@ done
 [[ ! -e BOOTSTRAP.md ]] || fail "BOOTSTRAP.md was copied into the bootstrapped tree"
 pass "BOOTSTRAP.md not present"
 
-# 2a. No per-project worktree helper: it is a single shared, self-installing
-# script (cdd-worktree.sh install), never rendered into a project. Guards against
-# accidentally reintroducing a per-project helper to the template.
+# 2a. The worktree helper is one shared, self-installing script (cdd-worktree.sh install), never
+# rendered into a project.
 shopt -s nullglob
 worktree_helpers=(tools/*-worktree.sh)
 shopt -u nullglob
@@ -102,11 +88,11 @@ done
 [[ $unexpected -eq 0 ]] || fail "$unexpected unexpected <...> token(s) in ${token_dirs[*]} — update scripts/template-smoke-whitelist.txt if intentional"
 pass "${token_dirs[*]} tokens all whitelisted"
 
-# 4a. Shipped agent definitions are read-only. Every agent's `tools:` frontmatter line is the
-# enforcement, and an omitted one inherits every tool — so a missing line fails too. The one
-# exception is Bash for cdd-pr-opener and cdd-reviewer, and only while the hook that holds
-# their shells to read-only commands ships and is wired on Bash (ADR 0038, ADR 0039); a future
-# write-capable agent changes this assertion deliberately rather than slipping through.
+# 4a. Shipped agent definitions are read-only. The `tools:` frontmatter line is the enforcement,
+# and an omitted one inherits every tool, so a missing line fails too. The one exception is Bash
+# for cdd-pr-opener and cdd-reviewer, only while the hook that holds their shells to read-only
+# commands is wired (ADR 0038, ADR 0039). A future write-capable agent must change this
+# assertion deliberately.
 [[ -f .claude/agents/cdd-researcher.md ]] || fail ".claude/agents/cdd-researcher.md missing from the bootstrapped tree"
 [[ -f .claude/agents/cdd-pr-opener.md ]] || fail ".claude/agents/cdd-pr-opener.md missing from the bootstrapped tree"
 [[ -f .claude/agents/cdd-reviewer.md ]] || fail ".claude/agents/cdd-reviewer.md missing from the bootstrapped tree"
@@ -130,10 +116,10 @@ for agent in .claude/agents/*.md; do
 done
 pass ".claude/agents/ definitions are all read-only"
 
-# 4b. Unprompted fetches only where nothing is worth leaking (ADR 0015). The researcher
-# holds no file tools, so its auto-approved fetches carry at most its brief; any other
-# fetch prompts. A bare "WebFetch" allow, or file tools on the researcher, would put the
-# repo, untrusted pages and an unprompted way out back in one context.
+# 4b. Unprompted fetches only where nothing is worth leaking (ADR 0015): the researcher holds no
+# file tools, so its auto-approved fetches carry at most its brief. A bare "WebFetch" allow, or
+# file tools on the researcher, would put the repo, untrusted pages and an unprompted way out in
+# one context.
 researcher_tools="$(awk 'NR == 1 && /^---$/ { fm = 1; next }
                          fm && /^---$/ { exit }
                          fm && /^tools:/ { print; exit }' .claude/agents/cdd-researcher.md)"

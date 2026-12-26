@@ -1,30 +1,14 @@
 #!/usr/bin/env bash
-# Smoke for the capability bindings the installers write (ADR 0011).
+# Smoke for the capability bindings the installers write (ADR 0011), offline.
 #
-# `bootstrap-cdd-project.sh --tracker/--code-host` writes .cdd/<cap> shims that exec
-# the machine-global adapter library `cdd-worktree.sh install` puts under
-# ~/.cdd/tools/adapters/. This pins, offline:
-#   - install copies the shipped adapters into the library
-#   - a bootstrap with bindings commits executable .cdd/ shims naming no machine path
-#   - from a fresh clone on a "second machine" (another HOME with the library), each
-#     shim passes describe both directly (the prompt path) and through the helpers'
-#     resolver (the cdd-worktree path)
-#   - on a machine without the library the resolver stops with one "is unusable"
-#     line that relays the shim's install hint (the broken-adapter rule, no fallback)
-#   - a Jira binding carries its site and key (and no credential) in the shim
-#   - a GitLab binding carries its instance and project path (and no token), for either
-#     capability or both, on gitlab.com or a self-managed instance, mixed with another
-#     backend for the other capability
-#   - unsupported backends and malformed Jira or GitLab coordinates are refused before
-#     any write
-#   - --stage renders the shims too; a bare bootstrap writes no .cdd/
-#   - --recover-bindings reads an outdated shim's backend and coordinates back, so the
-#     current script refreshes its text and a baseline script reproduces it exactly (the
-#     /cdd-retrofit upgrade path, ADR 0036); a shim it did not write, or two GitLab shims
-#     that disagree, is not recovered
+# `bootstrap-cdd-project.sh --tracker/--code-host` writes .cdd/<cap> shims that exec the
+# machine-global adapter library `cdd-worktree.sh install` puts under ~/.cdd/tools/adapters/.
+# Covers what the shims carry (coordinates, never a credential or a machine path), how they
+# resolve on a second machine with and without the library, which flags are refused, --stage,
+# and --recover-bindings, the /cdd-retrofit upgrade path (ADR 0036).
 #
-# The conformance checker is deliberately not run on these shims: it probes with an
-# empty HOME, where no library exists by construction.
+# The conformance checker is deliberately not run on these shims: it probes with an empty
+# HOME, where no library exists.
 #
 # Usage: scripts/adapter-bindings-assert.sh   (provisions and tears down its own temp tree)
 
@@ -36,15 +20,14 @@ BOOTSTRAP="$REPO_ROOT/tools/bootstrap-cdd-project.sh"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 pass() { echo "ok: $*"; }
 
-# jq is required: the helpers read an adapter's describe with it. A missing tool is a
-# failure, never a skip (scripts/ci.sh).
+# A missing tool is a failure, never a skip (scripts/ci.sh).
 command -v jq >/dev/null 2>&1 || fail "jq is required and not installed"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-# Install from a copy of tools/ outside any git repo: run from the checkout itself,
-# install would also write its sync hooks into this repo's real .git/hooks.
+# Install from a copy of tools/ outside any git repo: from the checkout itself, install would
+# write its sync hooks into this repo's real .git/hooks.
 cp -R "$REPO_ROOT/tools" "$WORK/tools" || fail "could not copy tools/ to scratch"
 HELPER="$WORK/tools/cdd-worktree.sh"
 
@@ -149,9 +132,9 @@ done
 pass "a Jira binding exports its site and key, and no credential"
 
 # --- 5b. a GitLab binding: instance and project path, never the token ---------
-# gitlab_case <label> <expected create_target> <bootstrap args...>: bootstrap, then from a
-# fresh clone on the second machine each gitlab shim must describe as gitlab — with the
-# environment scrubbed, so only the shim's own exports reach the adapter.
+# gitlab_case <label> <expected create_target> <bootstrap args...>: bootstrap, then from a fresh
+# clone on the second machine each gitlab shim must describe as gitlab, with the environment
+# scrubbed so only the shim's own exports reach the adapter.
 gitlab_case() {
   local label="$1" target="$2"; shift 2
   local proj="$WORK/gl-$label" clone="$WORK/gl-$label-clone" cap
@@ -253,8 +236,8 @@ recover "$OUTDATED"
 [[ "$OUT" == "$EXPECTED" ]] || fail "recovery: expected '$EXPECTED', got '$OUT'"
 read -r -a BIND <<<"$OUT"
 
-# The baseline script reproduces the target exactly (so it reads as untouched), and the
-# current script refreshes its text under the same backend and coordinates.
+# The baseline script reproduces the target exactly (so it reads as untouched); the current
+# script refreshes its text under the same backend and coordinates.
 "$OLD_CDD/tools/bootstrap-cdd-project.sh" --stage --dir outdated --name "Outdated" \
   --path "$WORK/old-shims" "${BIND[@]}" >/dev/null || fail "recovery: the baseline shim render failed"
 "$BOOTSTRAP" --stage --dir outdated --name "Outdated" --path "$WORK/refreshed" "${BIND[@]}" >/dev/null \

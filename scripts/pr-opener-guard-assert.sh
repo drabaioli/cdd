@@ -1,14 +1,9 @@
 #!/usr/bin/env bash
 # The shipped subagent shell guard hook (.claude/hooks/cdd-pr-opener-guard.sh; the drift gate
 # holds this repo's copy equal to the template's): the cdd-pr-opener and cdd-reviewer subagents'
-# shells run only read-only commands (why: ADR 0038, ADR 0039). It asserts:
-#   - another agent, and the main session, get no decision for any command, git push included
-#   - the opener is allowed git reads, the adapters' read verbs and cdd-state get
-#   - the opener is denied a push, a state-record write, a PR, an issue comment, a file
-#     removal, and any read chained, piped, redirected or substituted into something else
-#   - the reviewer is allowed git diff, git grep and git show <rev>:<path> only: no git log,
-#     no commit show, no git grep pager, and the opener's denials too
-# "allow"/"deny" are the hook's permissionDecision; "none" means no output and exit 0.
+# shells run only read-only commands (ADR 0038, ADR 0039); every other agent, and the main
+# session, get no decision. "allow"/"deny" are the hook's permissionDecision; "none" means no
+# output and exit 0.
 #
 # Usage: scripts/pr-opener-guard-assert.sh
 

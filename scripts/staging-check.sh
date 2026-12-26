@@ -1,32 +1,21 @@
 #!/usr/bin/env bash
 # Gate commands stage by name: no `git add -A`, `--all` or `.` in a command's or agent's
-# shell blocks (process doc §2.11 rule 1; issue #139).
+# shell blocks (process doc §2.11 rule 1; issue #139; doc/architecture/overview.md).
 #
-# A session commits only what it produced. Staging everything sweeps in whatever else sits
-# in the tree — a half-finished edit, a scratch file — and in a command that pushes, that
-# goes straight to the PR. /cdd-process-pr shipped exactly that until #139. The prompts are
-# the instructions a session follows, so the rule is checked where it is written down.
+# Scope: every `.md` under `.claude/commands/` and `.claude/agents/`, here and in `template/`.
+# Not `scripts/` or `tools/`: their sandbox repos legitimately stage everything.
 #
-# Scope: every `.md` under `.claude/commands/` and `.claude/agents/`, in this repo and in
-# `template/` (globs, so a new command is covered). Not `scripts/` or `tools/`: their sandbox
-# and scaffold repos are throwaway trees that legitimately stage everything.
+# Only lines inside fenced code blocks, indented or not, are scanned: a fence is what a
+# session runs, and the rule itself is written in prose, which must pass.
 #
-# Only lines inside fenced code blocks are scanned. A fence is what a session runs; prose is
-# what it reads, and the rule itself is written in prose ("never `git add -A`"), which must
-# pass. Fences may be indented (a block inside a list item).
+# Exemption: a command that stages a tree it just created carries a trailing
+# `# stage-all-ok: <reason>` on that line; a bare marker is still reported.
 #
-# Exemption: a command that stages a tree it just created — a fresh `git init`, a fresh
-# worktree — has nothing else to sweep in. Such a line carries a trailing
-# `# stage-all-ok: <reason>` (the `# portability-ok:` convention); the reason is required, so
-# a bare marker is still reported.
+# Known limits: an instruction outside a fence, `git commit -a`, and a staging command built
+# from variables are not seen.
 #
-# Known limits: an instruction outside a fence (inline code in prose, say) is not seen, nor is
-# `git commit -a`. A staging command built from variables is invisible.
-#
-# The scan proves itself before every run, the roadmap-length precedent: a fixture with known
-# hits and misses goes through the real scan path and must be reported on exactly the
-# expected lines, so a rotted pattern cannot report "clean". This file is not in its own
-# scope (only `.md` is), so it can spell the banned forms freely.
+# The scan proves itself before every run (self_check), so a rotted pattern cannot report
+# "clean".
 #
 # Usage: scripts/staging-check.sh   (no arguments; no side effects)
 set -euo pipefail
@@ -34,13 +23,12 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
-# `git [opts] add -A|--all|.`, ended by whitespace, a shell separator or end of line — so
-# `git -C dir add --all` and `git add -A && …` match, `git add ./foo` and `git add <file>` do not.
+# `git [opts] add -A|--all|.`, ended by whitespace, a shell separator or end of line, so
+# `git -C dir add --all` and `git add -A && …` match but `git add ./foo` does not.
 STAGE_ALL_RE='git[[:space:]]([^;&|]*[[:space:]])?add[[:space:]]+(-A|--all|\.)([[:space:];&|)]|$)'
 EXEMPT_RE='# stage-all-ok:[[:space:]]*[^[:space:]]'
 
-# fenced_lines <file>: print "<line-no>:<text>" for every line inside a fenced code block
-# (the fence markers themselves excluded).
+# fenced_lines <file>: print "<line-no>:<text>" for every line inside a fenced code block.
 fenced_lines() {
   LC_ALL=C awk '
     /^[ \t]*```/ { in_fence = !in_fence; next }
@@ -48,8 +36,8 @@ fenced_lines() {
   ' "$1"
 }
 
-# scan_file <file>: print one finding per hit, return 1 if there was any. The single place
-# the rule is applied, so the self-check below exercises the same path the scan does.
+# scan_file <file>: print one finding per hit, return 1 if there was any. The self-check below
+# goes through it too.
 scan_file() {
   local f="$1" hit lineno text found=0
   while IFS= read -r hit; do

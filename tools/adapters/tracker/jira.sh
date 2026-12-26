@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # CDD tracker capability adapter — Jira Cloud backend (curl + jq, REST API v3).
 #
-# Contract: doc/architecture/capability-adapters.md. Workflow-level rules: process
-# doc §2.16. Nothing here re-decides either; this file implements them against Jira.
+# Contract: doc/architecture/capability-adapters.md. Workflow rules: process doc §2.16.
 #
 # Usage:
 #   tools/adapters/tracker/jira.sh describe
@@ -13,7 +12,7 @@
 #   tools/adapters/tracker/jira.sh issue-comment <ref> --body <body>
 #   tools/adapters/tracker/jira.sh issue-close-token <ref>
 #
-# Configuration is environment variables only — no config file, nothing read from disk:
+# Configuration is environment variables only:
 #   JIRA_BASE_URL          the site, e.g. https://<site>.atlassian.net (https:// may be left off)
 #   JIRA_EMAIL             the Atlassian account the API token belongs to
 #   JIRA_API_TOKEN         an Atlassian API token; lives in the user's shell, never in a file
@@ -26,21 +25,12 @@
 #   JIRA_CLOSE_TRANSITION  optional; the smart-commit transition issue-close-token names
 #                          (default done; lowercased, spaces become hyphens)
 #
-# A project binds to it with a committed `.cdd/tracker` shim that exports only the
-# non-secret coordinates — the token stays in the user's shell — and execs the copy
-# `cdd-worktree.sh install` puts in the adapter library (ADR 0011).
-# `bootstrap-cdd-project.sh --tracker jira --jira-site <site> --jira-key ABC` writes it;
-# its core is:
+# A project binds to it with the committed `.cdd/tracker` shim that
+# `bootstrap-cdd-project.sh --tracker jira --jira-site <site> --jira-key ABC` writes, which
+# exports only the non-secret coordinates (ADR 0011). It never installs itself as a
+# resolution-ladder rung: a Jira binding is per project.
 #
-#   #!/usr/bin/env bash
-#   export JIRA_BASE_URL='https://<site>.atlassian.net' JIRA_PROJECT_KEY='ABC'
-#   exec "$HOME/.cdd/tools/adapters/tracker/jira.sh" "$@"
-#
-# It never installs itself as a resolution-ladder rung: a Jira binding is per-project
-# by nature (a site and a project key), so a machine rung has nothing sensible to point
-# at. The library copy is not a rung; only a project's shim gives it coordinates.
-#
-# Jira Cloud only. Data Center / Server (personal access tokens, API v2) is out of scope.
+# Data Center / Server (personal access tokens, API v2) is out of scope.
 #
 # Exit codes (contract-wide): 0 ok, 1 operation failed, 2 usage error,
 # 3 verb unsupported by this backend, 4 not configured / auth missing.
@@ -49,27 +39,22 @@ set -euo pipefail
 
 CONTRACT_VERSION=1
 BACKEND="jira"
-# A Jira key: the project key (an uppercase letter, then uppercase letters, digits or
-# underscores), a hyphen, the issue number. No leading `#`, so it never overlaps the
-# GitHub shape.
+# A Jira key, e.g. ABC-123.
 REF_PATTERN='^[A-Z][A-Z0-9_]+-[0-9]+$'
 PROJECT_KEY_PATTERN='^[A-Z][A-Z0-9_]+$'
-# `describe` is excluded from this list by the contract: it is mandatory for every
-# adapter, so declaring it would be redundant.
+# The contract excludes `describe` from this list.
 DECLARED_VERBS='["issue-read","issue-list","issue-create","issue-transition","issue-comment","issue-close-token"]'
 
 err() { printf '%s\n' "$*" >&2; }
 
-# Minimal JSON string escaping for the values `describe` builds with printf (it must
-# not need jq, so it stays answerable on a host with nothing installed).
+# Escape a value for a JSON string. `describe` must not need jq.
 json_escape() {
   printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/[[:cntrl:]]//g'
 }
 
-# Validate a reference and publish it in $REF. A global rather than printed output,
-# for the same reason as the GitHub adapter: called as `$(normalize_ref ...)` its
-# `exit 2` would kill only the subshell. Usage errors exit 2 here, BEFORE any
-# configuration check or backend contact.
+# Validate a reference and put it in $REF. A global, not printed output: called as
+# `$(normalize_ref ...)` its `exit 2` would kill only the subshell. Usage errors must exit 2
+# before any configuration check or backend contact.
 REF=""
 normalize_ref() {
   local ref="${1-}"
@@ -94,8 +79,8 @@ config_hint() {
   esac
 }
 
-# Exit 4 with one actionable line per missing variable. Never reached by `describe`,
-# which is hermetic, nor by a usage error, which has already exited 2.
+# Exit 4 with one line per missing variable. Call it only after argument checks, and never
+# from `describe`.
 require_config() {
   local v missing=0
   for v in "$@"; do
@@ -105,8 +90,8 @@ require_config() {
     fi
   done
   [[ $missing -eq 0 ]] || exit 4
-  # The site may be given as a bare host (`<site>.atlassian.net`), the form Atlassian
-  # itself shows; without a scheme curl would speak plain http and stop at the redirect.
+  # The site may be a bare host; without a scheme curl would speak plain http and stop at
+  # the redirect.
   if [[ -n "${JIRA_BASE_URL-}" ]]; then
     JIRA_BASE_URL="${JIRA_BASE_URL%/}"
     [[ "$JIRA_BASE_URL" == *://* ]] || JIRA_BASE_URL="https://$JIRA_BASE_URL"
@@ -137,18 +122,17 @@ scratch() {
 }
 
 # jira_request <method> <api path> [extra curl args...]
-# Leaves the response body in $RESP and returns only on a 2xx; every failure exits 1
-# with a line on stderr. The credential reaches curl through `--config -` on stdin,
-# never through argv (`-u` / `-H` would show it to anyone running `ps`), and is never
-# written to a file.
+# Leaves the response body in $RESP and returns only on a 2xx; any failure exits 1. The
+# credential reaches curl through `--config -` on stdin, never argv (`ps` would show it) or
+# a file.
 RESP=""
 jira_request() {
   local method="$1" path="$2"; shift 2
   local base="$JIRA_BASE_URL" code detail
   scratch
   RESP="$SCRATCH/resp"
-  # Escape `\` and `"` for curl's quoted config syntax; pure parameter expansion, so
-  # the credential never becomes another process's argument either.
+  # Escape `\` and `"` for curl's quoted config syntax. Parameter expansion only, so the
+  # credential never becomes another process's argument either.
   local cred_user="${JIRA_EMAIL//\\/\\\\}"
   cred_user="${cred_user//\"/\\\"}"
   if ! code="$(printf 'user = "%s:%s"\n' "$cred_user" "$(v="${JIRA_API_TOKEN//\\/\\\\}"; printf '%s' "${v//\"/\\\"}")" |
@@ -158,9 +142,9 @@ jira_request() {
     err "could not reach Jira at $base: $(head -1 "$SCRATCH/curl.err")"
     exit 1
   fi
-  # A bad token is not always a 401: Jira Cloud serves the request anonymously and
-  # answers 404 for an issue anonymous users cannot see, flagging the failed login only
-  # in a header. Checked first, so a wrong token is never reported as a missing issue.
+  # A bad token is not always a 401: Jira Cloud may serve the request anonymously and answer
+  # 404, flagging the failed login only in a header. Checked first, so a wrong token is
+  # never reported as a missing issue.
   if [[ "$code" == 401 ]] || grep -qi '^x-seraph-loginreason:.*AUTHENTICATED_FAILED' "$SCRATCH/headers" 2>/dev/null; then
     err "Jira rejected the credentials for $base (check JIRA_EMAIL / JIRA_API_TOKEN)"
     exit 1
@@ -176,16 +160,14 @@ jira_request() {
 }
 
 # --- jq helpers ---------------------------------------------------------------
-# iso_utc: Jira's `2026-09-11T10:12:00.000+0200` -> `2026-09-11T08:12:00Z`. Offset
-# arithmetic by hand rather than strptime("%z"), whose support is libc-dependent.
-# Anything unrecognized passes through unchanged.
+# iso_utc: Jira's `2026-09-11T10:12:00.000+0200` -> `2026-09-11T08:12:00Z`. By hand, since
+# strptime("%z") support depends on the libc. Anything unrecognized passes through unchanged.
 #
-# adf_text: Atlassian Document Format -> plain text. Lossy by design (marks, colours
-# and layout are dropped); the goal is a body a reader — or a session — can follow.
+# adf_text: Atlassian Document Format -> plain text, dropping marks, colours and layout.
 #
-# adf_doc: plain text -> ADF, the other way. link_nodes turns one line into text nodes,
-# a bare http(s) URL becoming a link-marked node. It tokenizes on whitespace rather than
-# slicing at `match` offsets, which jq 1.6 reports in bytes for non-ASCII input.
+# adf_doc: plain text -> ADF. link_nodes turns one line into text nodes, a bare http(s) URL
+# becoming a link. It splits on whitespace, not at `match` offsets, which jq 1.6 reports in
+# bytes for non-ASCII input.
 # shellcheck disable=SC2016  # $c and $i are jq variables, not shell ones
 JQ_LIB='
 def iso_utc:
@@ -243,9 +225,8 @@ def norm_state: if .statusCategory.key == "done" then "closed" else "open" end;
 '
 
 # --- describe ----------------------------------------------------------------
-# Hermetic by contract: no network, no credentials, always exit 0, no jq. Everything it
-# reports is a constant here or read from the local environment; create_target is
-# OMITTED, not nulled, unless both coordinates it is built from are set.
+# Hermetic by contract: no network, no credentials, no jq, always exit 0. create_target is
+# omitted, never null, unless both its coordinates are set.
 verb_describe() {
   local target='' host
   if [[ -n "${JIRA_PROJECT_KEY-}" && -n "${JIRA_BASE_URL-}" ]]; then
@@ -263,9 +244,8 @@ verb_describe() {
 }
 
 # --- issue-read ---------------------------------------------------------------
-# `id` (Jira's numeric id) differs from the key, so both are emitted. The assignee is
-# the display name — the email is often hidden by the account's privacy settings — and
-# omitted when unassigned. `raw` is skipped, as in the GitHub adapter: nobody reads it.
+# `id` is Jira's numeric id. The assignee is the display name, since privacy settings often
+# hide the email.
 verb_issue_read() {
   local ref="$1"
   jira_request GET "/rest/api/3/issue/$ref?fields=summary,description,status,labels,assignee,comment"
@@ -285,9 +265,8 @@ verb_issue_read() {
 }
 
 # --- issue-list ---------------------------------------------------------------
-# Open items only (status category not Done), one page of up to 100 — the same cap as
-# the GitHub adapter. `/rest/api/3/search/jql`, not `/search`: the latter has been
-# removed from Jira Cloud. Empty is `[]`, not an error.
+# Open items only (status category not Done), one page of 100 (the other adapters' cap).
+# `/search/jql`, not `/search`, which Jira Cloud has removed. Empty is `[]`, not an error.
 verb_issue_list() {
   jira_request GET "/rest/api/3/search/jql" --get \
     --data-urlencode "jql=project = \"$JIRA_PROJECT_KEY\" AND statusCategory != Done ORDER BY created DESC" \
@@ -302,18 +281,16 @@ verb_issue_list() {
 }
 
 # --- issue-create -------------------------------------------------------------
-# The body is plain text wrapped as ADF paragraphs (blank lines split paragraphs,
-# single newlines become hard breaks). Markdown is not interpreted; it shows literally.
-# Jira reports the numeric id on a create, so — unlike the GitHub adapter — it is emitted.
+# The body is plain text wrapped as ADF paragraphs, so Markdown shows literally. Jira
+# reports the numeric id on a create, so it is emitted, unlike GitHub's.
 #
-# The issue type is JIRA_ISSUE_TYPE when set. Otherwise the project is asked for its
-# types and the adapter takes `Task` if it has one, else its first standard type (not a
-# sub-task, not an epic): projects rename and replace types freely, and a hard `Task`
-# default would fail on every project that did.
+# Without JIRA_ISSUE_TYPE the project is asked for its types: `Task` if it has one, else its
+# first standard type (not a sub-task, not an epic). A hard `Task` default would fail on
+# projects that renamed or replaced it.
 #
-# JIRA_CREATE_FIELDS, when set, is merged under the fields the adapter owns (project,
-# type, summary, description), so it can add a project's required custom fields but not
-# silently replace the title. Malformed is exit 4, before any request: it is configuration.
+# JIRA_CREATE_FIELDS is merged under the fields the adapter owns, so it can add custom
+# fields but not replace the title. Malformed is exit 4 before any request: it is
+# configuration.
 verb_issue_create() {
   local title="$1" body="$2" type_field extra='{}'
   if [[ -n "${JIRA_CREATE_FIELDS-}" ]]; then
@@ -346,12 +323,11 @@ verb_issue_create() {
 }
 
 # --- issue-transition ---------------------------------------------------------
-# Normalized state <-> status category: `closed` is category `done`, `open` is anything
-# else. Jira transitions are per-workflow, so the adapter asks which ones are available
-# from the issue's current status and takes the first that lands in the target category
-# (for `open`, preferring a To Do-category status). Already there is a no-op, exit 0,
-# reported as `changed: false` (a transition made is `changed: true`), so a caller can
-# tell "closed now" from "was already closed". No fitting transition is exit 1, naming the ones that do exist.
+# `closed` is status category `done`, `open` anything else. Transitions are per workflow, so
+# the adapter asks which are available from the current status and takes the first that lands
+# in the target category (for `open`, preferring a To Do-category status). Already there is
+# a no-op, exit 0 with `changed: false`. No fitting transition is exit 1, naming those that
+# exist.
 verb_issue_transition() {
   local ref="$1" want="$2" current cur_name chosen
   jira_request GET "/rest/api/3/issue/$ref?fields=status"
@@ -384,9 +360,8 @@ verb_issue_transition() {
 }
 
 # --- issue-comment ------------------------------------------------------------
-# The body is plain text wrapped as ADF, as on issue-create (bare URLs become links).
-# Jira reports the comment's numeric id, so it is emitted; `url` is the issue page
-# focused on that comment. Both are omitted if Jira returned no id.
+# The body is wrapped as ADF, as on issue-create. `id` is the comment's, `url` the issue
+# page focused on it; both are omitted if Jira returned no id.
 verb_issue_comment() {
   local ref="$1" body="$2"
   scratch
@@ -401,10 +376,9 @@ verb_issue_comment() {
 }
 
 # --- issue-close-token --------------------------------------------------------
-# Purely local: a smart commit, `<KEY> #<transition>`. It only acts where Jira is
-# connected to the code host with smart commits enabled (the contract doc's three cases).
-# Smart commits name a transition hyphenated and lowercase (`Start Progress` ->
-# `#start-progress`), so the override is normalized to that form.
+# Purely local: a smart commit, `<KEY> #<transition>`. It acts only where Jira is connected
+# to the code host with smart commits enabled (the contract doc's three cases). Smart
+# commits name a transition lowercase and hyphenated (`Start Progress` -> `#start-progress`).
 verb_issue_close_token() {
   local tr="${JIRA_CLOSE_TRANSITION:-done}"
   tr="${tr,,}"
@@ -413,9 +387,8 @@ verb_issue_close_token() {
 }
 
 # --- dispatch -----------------------------------------------------------------
-# Order per verb: arguments (exit 2), then configuration (exit 4), then tools (exit 4),
-# then the backend. So an unknown verb is 3 and a bad argument is 2 even on a machine
-# with no configuration, no curl and no network — the conformance gate depends on it.
+# Order per verb: arguments (exit 2), configuration (exit 4), tools (exit 4), then the
+# backend. The conformance gate depends on it.
 VERB="${1-}"
 [[ $# -gt 0 ]] && shift
 

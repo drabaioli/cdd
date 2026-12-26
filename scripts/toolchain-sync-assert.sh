@@ -1,31 +1,8 @@
 #!/usr/bin/env bash
-# Smoke for keeping the installed CDD toolchain current (ADR 0014), offline.
-#
-# Sync hook (install from a CDD checkout writes post-merge + post-rewrite into it):
-#   1. install from a checkout writes both hooks, executable, carrying the marker; from a
-#      copy of tools/ outside any repo, or inside a repo that is not its checkout, none
-#   2. a pull on the default branch that changes a helper reinstalls it: one `cdd:` line,
-#      the pull still exits 0
-#   3. a pull that changes nothing under tools/ prints nothing and touches no installed file
-#   4. `git pull --rebase` over a local commit (the post-rewrite path) syncs too; a
-#      `commit --amend` (post-rewrite too, but no pull) never installs
-#   5. a pull into a linked worktree on a feature branch (the hooks dir is shared) changes
-#      nothing — and, with that branch made the default, the same pull does sync, so the
-#      silence is the branch check rather than a hook that never ran there
-#   6. a foreign hook is left byte-identical (with a note); under core.hooksPath no hook
-#      is written (with a note)
-#   7. an adapter-only change on the default branch syncs the adapter library
-# Self-reload (a shell that sourced the helpers before a reinstall):
-#   8. a changed file is re-sourced on the next public call, which runs the new
-#      definition; an unchanged one is not re-sourced — for cdd-worktree* and cdd-state
-# Update (`cdd-worktree.sh update`, upstream stubbed with a local file:// repo):
-#   9. behind -> "Updated", installed files now upstream's; again -> "up to date";
-#      unreachable -> one line, exit 1, nothing changed. Run from the installed copy it
-#      overwrites, so it also pins that bash never reads past the dispatch afterwards.
-#  9b. a fresh HOME holding only a curled cdd-worktree.sh: update is the first install —
-#      "Installed", both helpers, the adapter library, both rc blocks, all seven shims
-# cdd-state's loud failures:
-#  10. an unknown verb and an invalid stage still exit 2, and name the update command
+# Smoke for keeping the installed CDD toolchain current (ADR 0014), offline: the sync hooks
+# install writes into a CDD checkout (1-7), the self-reload of a shell that sourced the helpers
+# before a reinstall (8), `cdd-worktree.sh update` against a local file:// upstream (9), and
+# cdd-state's loud failures, which name the update command (10).
 #
 # Usage: scripts/toolchain-sync-assert.sh   (provisions and tears down its own temp tree)
 
@@ -36,8 +13,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 pass() { echo "ok: $*"; }
 
-# jq is required: cdd-state answers an unknown verb or stage only past its jq check
-# (case 10). A missing tool is a failure, never a skip (scripts/ci.sh).
+# A missing tool is a failure, never a skip (scripts/ci.sh).
 command -v jq >/dev/null 2>&1 || fail "jq is required and not installed"
 
 # Physical path: git hands hooks the physical top level.
@@ -156,8 +132,8 @@ cmp -s "$INST/cdd-worktree.sh" "$CHECKOUT/tools/cdd-worktree.sh" \
 [[ "$(cdd_lines)" -eq 1 ]] || fail "expected exactly one cdd: line. Output: $(cat "$WORK/pull.out")"
 pass "pull --rebase over a local commit syncs too (post-rewrite)"
 
-# post-rewrite also fires on `commit --amend`, which is no pull: a helper edit amended
-# into main must not install. Then drop the amend again (reset runs no hook).
+# post-rewrite also fires on `commit --amend`, which is no pull: a helper edit amended into main
+# must not install. Then drop the amend (reset runs no hook).
 before="$(snapshot)"
 echo "# local edit" >> "$CHECKOUT/tools/cdd-state.sh"
 out="$(git -C "$CHECKOUT" commit -q -a --amend --no-edit 2>&1)" || fail "amend failed: $out"
@@ -192,8 +168,8 @@ cmp -s "$INST/adapters/tracker/github.sh" "$CHECKOUT/tools/adapters/tracker/gith
 pass "an adapter-only change on the default branch syncs the adapter library"
 
 # --- 5b. the same feature pull syncs once its branch is the default ---------------
-# Makes 5a non-vacuous: the hook does run in a linked worktree (where git exports
-# GIT_DIR to it), and only the branch check kept it quiet there.
+# Makes 5a non-vacuous: the hook does run in a linked worktree (where git exports GIT_DIR to
+# it), and only the branch check kept it quiet.
 git -C "$CHECKOUT" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/feat
 upstream_change tools/adapters/tracker/github.sh
 pull "$FEAT" --no-rebase --no-edit origin main
@@ -232,9 +208,9 @@ RELOAD="$WORK/reload"
 mkdir -p "$RELOAD" "$HOME/.cdd/handoffs/cdd"
 : > "$HOME/.cdd/handoffs/cdd/probe.md"
 
-# reload_probe <file> <helper fn> <stub body> <edit> <call>: source a fresh copy of the
-# installed <file>, stub <helper fn> in the shell (a re-source restores the real one),
-# apply <edit> to the copy ($1 inside it), then run <call>. Prints its output.
+# reload_probe <file> <helper fn> <stub body> <edit> <call>: source a fresh copy of the installed
+# <file>, stub <helper fn> in the shell (a re-source restores the real one), apply <edit> to the
+# copy ($1 inside it), then run <call>.
 reload_probe() {
   local file="$1" fn="$2" stub="$3" edit="$4" call="$5"
   cp "$INST/$file" "$RELOAD/$file"
@@ -263,8 +239,8 @@ reload_probe() {
 pass "a changed helper is re-sourced on the next call and runs the new code; an unchanged one is not"
 
 # --- 9. update against a stub upstream --------------------------------------------
-# The appended line runs only if bash reads the installed script past its dispatch
-# after update has overwritten it, so its absence pins the dispatch's explicit exit.
+# The appended line runs only if bash reads the installed script past its dispatch after update
+# has overwritten it, so its absence pins the dispatch's explicit exit.
 N=$((N + 1))
 printf 'echo READ-PAST-DISPATCH\n' >> "$SEED/tools/cdd-worktree.sh"
 printf '# upstream change %s\n' "$N" >> "$SEED/tools/cdd-state.sh"

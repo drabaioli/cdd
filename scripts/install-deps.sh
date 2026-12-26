@@ -6,17 +6,15 @@
 #   (no argument)  install whatever is missing, then check again
 #   --check        only report what is missing: exit 1 if anything is, 0 otherwise
 #
-# It checks first and installs only what is missing, so a second run installs nothing.
 # Ubuntu (apt-get, through sudo unless already root) and macOS (Homebrew) are supported;
 # anywhere else it lists what is missing and how to install it. It never installs
 # Homebrew and never adds a third-party apt repository: a tool its package manager
 # cannot install prints its install steps and counts as a failure. `claude` comes from
 # Anthropic's native installer, run as you, never under sudo.
 #
-# CDD requires git, bash >= 4, jq and claude: its helpers and its bootstrap script refuse
-# to run without them (CDD process doc, section 2.18). Everything outside the project
-# block below belongs to CDD and changes with it (/cdd-retrofit carries those changes
-# over); the project block belongs to this project.
+# CDD's helpers refuse to run without git, bash >= 4, jq and claude (CDD process doc,
+# section 2.18). The project block below belongs to this project; everything else belongs
+# to CDD and changes with it, through /cdd-retrofit.
 #
 # Plain bash 3.2 on purpose: on stock macOS it runs before any newer bash is installed.
 
@@ -34,8 +32,8 @@ case "${1:-}" in
 esac
 
 # One entry per tool: "command|apt package|brew package|how to install it by hand".
-# A `-` in a package column: that package manager does not install it; the hint is
-# printed instead and the tool counts as a failure until it is installed.
+# A `-` in a package column: that package manager does not install it, so the hint is
+# printed instead.
 CDD_TOOLS=(
   "git|git|git|https://git-scm.com/downloads"
   "bash|-|bash|brew install bash (macOS; Ubuntu's bash is already >= 4)"
@@ -53,8 +51,8 @@ PROJECT_TOOLS=(
 
 CLAUDE_INSTALLER="https://claude.ai/install.sh"
 
-# present <command>: is the tool usable from PATH? `bash` means the bash on PATH reports
-# major version >= 4, since CDD's helpers run as `#!/usr/bin/env bash`.
+# present <command>: is the tool usable from PATH? For `bash`, the one on PATH must be >= 4,
+# since CDD's helpers run as `#!/usr/bin/env bash`.
 present() {
   local v
   if [ "$1" = bash ]; then
@@ -69,7 +67,6 @@ present() {
 # bash 3.2's unbound-array quirk.
 ALL_TOOLS=("${CDD_TOOLS[@]}" ${PROJECT_TOOLS[@]+"${PROJECT_TOOLS[@]}"})
 
-# missing_tools: the entries whose command is not usable, one per line.
 missing_tools() {
   local entry
   hash -r 2>/dev/null
@@ -121,7 +118,6 @@ if [ "$PM" = brew ] && ! command -v brew >/dev/null 2>&1; then
   exit 1
 fi
 
-# Sort the missing tools by how each gets installed.
 PKGS=()
 MANUAL=()
 WANT_CLAUDE=0
@@ -141,7 +137,7 @@ EOF
     PKGS+=("$pkg")
   fi
 done
-# claude's installer is fetched with curl: install curl alongside, when it is missing.
+# claude's installer is fetched with curl.
 if [ "$WANT_CLAUDE" -eq 1 ] && ! command -v curl >/dev/null 2>&1; then
   PKGS+=(curl)
 fi
@@ -165,7 +161,7 @@ fi
 if [ "$WANT_CLAUDE" -eq 1 ]; then
   if command -v curl >/dev/null 2>&1; then
     echo "Installing claude with Anthropic's native installer ($CLAUDE_INSTALLER)"
-    # pipefail in a subshell: a failed download must fail this step, not feed bash nothing.
+    # pipefail, or a failed download would feed bash nothing and pass.
     ( set -o pipefail; curl -fsSL "$CLAUDE_INSTALLER" | bash ) || status=1
   else
     echo "claude: its installer needs curl, which is not installed; install curl, then re-run." >&2
@@ -180,7 +176,6 @@ if [ ${#MANUAL[@]} -gt 0 ]; then
   done
 fi
 
-# Check again, and say why anything is still missing.
 STILL=()
 while IFS= read -r entry; do
   [ -n "$entry" ] && STILL+=("$entry")

@@ -11,48 +11,26 @@
 #     [--stage --dir dir-slug] [--template-dir DIR]
 #   bootstrap-cdd-project.sh --recover-bindings DIR
 #
-# The basename of --path becomes the directory slug (<PROJECT_DIR>). The path
-# may be absolute or relative; it must not exist, or must be an empty directory.
+# Each option is described in usage() below. Beyond that:
 #
-# --overlay DIR (repeatable) copies DIR over the template tree before placeholder
-# substitution, so overlaid files are substituted too. Used by the demo/ subsystem
-# to lay a filled-in seed project over the generic template. Order is preserved:
-# later overlays win over earlier ones and over the template.
+# --overlay: later overlays win over earlier ones and over the template.
 #
-# --stage renders the substituted template only: no git init, no scaffold commit.
-# Used by /cdd-retrofit to stage a render that is then merged into an existing project.
-# Because a staging path's basename is typically a throwaway tmp name, --dir is
-# required with --stage to supply the real <PROJECT_DIR> value.
+# --stage needs --dir because a staging path's basename is usually a throwaway tmp name.
 #
-# --template-dir DIR substitutes from DIR instead of the repo-root template/.
-# Used by /cdd-retrofit upgrade mode to render an old template snapshot
-# (extracted via `git show`) through the same substitution path.
+# --tracker / --code-host write .cdd/<cap>, a committed shim that execs the machine-global
+# adapter library (ADR 0011). It holds the backend and, for Jira and GitLab, the
+# coordinates: never a credential, nor a path to this checkout. A backend with no shipped
+# adapter is refused (exit 2). They work under --stage too.
 #
-# --tracker / --code-host BACKEND bind the project to a shipped capability adapter
-# (tools/adapters/<cap>/<BACKEND>.sh) by writing .cdd/<cap>: a small committed shim
-# that execs the machine-global adapter library at ~/.cdd/tools/adapters/<cap>/, which
-# `cdd-worktree.sh install` provides (ADR 0011). The shim carries the backend and, for
-# Jira and GitLab, the non-secret coordinates (--jira-site, --jira-key; --gitlab-url,
-# --gitlab-project) -- never a credential, and no path to this checkout, so the binding
-# works from a clone on any machine. A backend with no shipped adapter is refused
-# (exit 2). Opt-in: no flag, no .cdd/. Honoured under --stage too, which is how
-# /cdd-retrofit renders bindings for approval.
+# --recover-bindings prints the flags on one line. A shim it cannot read back (not one this
+# script wrote, or two GitLab shims naming different projects) gets one stderr note and is
+# left out (ADR 0036).
 #
-# --recover-bindings DIR is the inverse, a mode of its own that writes nothing: it reads
-# DIR/.cdd/tracker and DIR/.cdd/code-host and prints, on one line, the binding flags that
-# render them again (backend from the shim's lib= line, Jira/GitLab coordinates from its
-# export line). A shim it cannot read back -- not one this script wrote, or two GitLab
-# shims naming different projects -- gets one stderr note and is left out of the flags.
-# /cdd-retrofit upgrade mode uses it to refresh an existing shim's text (ADR 0036).
+# Every render also writes .claude/cdd-baseline: the CDD commit it came from, or "unknown"
+# when this script is not in a git checkout. It is /cdd-retrofit's three-way merge base.
 #
-# In both modes the script writes a one-line baseline marker, .claude/cdd-baseline,
-# holding the CDD repo commit hash the template was rendered from (or "unknown"
-# when this script does not live in a git checkout). /cdd-retrofit upgrade mode uses
-# it as the three-way merge base.
-#
-# Before writing anything, in every mode, it refuses (exit 4) on a machine missing one
-# of CDD's required tools -- git, bash >= 4, jq, claude -- naming it and how to install
-# it (process doc section 2.18).
+# Before writing anything, it refuses (exit 4) on a machine missing one of CDD's required
+# tools: git, bash >= 4, jq, claude (process doc section 2.18).
 #
 # See template/BOOTSTRAP.md for the full procedure and the two-identifier model.
 
@@ -135,13 +113,10 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# Resolve template/ relative to this script's location so the script works from
-# any CWD; --template-dir overrides it (e.g. an old template snapshot). The script
-# lives in tools/, so template/ is one level up at the repo root.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# The coordinate shapes a binding accepts, shared by the flag validation below and by
-# --recover-bindings, which must read back exactly what the validation lets through.
+# The coordinate shapes a binding accepts. Shared, since --recover-bindings must read back
+# exactly what the flag validation lets through.
 JIRA_KEY_RE='^[A-Z][A-Z0-9_]+$'
 JIRA_HOST_RE='^[A-Za-z0-9.-]+$'
 GITLAB_PROJECT_RE='^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)+$'
@@ -174,7 +149,7 @@ if [[ -n "$RECOVER" ]]; then
         fi
       fi
     done < "$f"
-    # A recovered backend is a shipped adapter, and Jira and GitLab carry their coordinates.
+    # The backend must be a shipped adapter, and Jira and GitLab need their coordinates.
     if [[ -z "$backend" || ! -f "$SCRIPT_DIR/adapters/$cap/$backend.sh" ]] \
        || [[ ( "$backend" == jira || "$backend" == gitlab ) && "$coords_for" != "$backend" ]]; then
       echo "note: .cdd/$cap: binding not recoverable; not a shim this script wrote" >&2
@@ -186,8 +161,8 @@ if [[ -n "$RECOVER" ]]; then
     esac
     flags+=" --$cap $backend"
   done
-  # One set of GitLab coordinates serves both capabilities: two shims that disagree
-  # cannot both be rendered again, so neither is recovered.
+  # The flags hold one set of GitLab coordinates, so two shims that disagree cannot both be
+  # rendered again.
   if [[ -n "$gl_tracker" && -n "$gl_code_host" && "$gl_tracker" != "$gl_code_host" ]]; then
     echo "note: .cdd/tracker and .cdd/code-host bind different GitLab projects; neither recovered" >&2
     flags="${flags/ --tracker gitlab/}" flags="${flags/ --code-host gitlab/}" gl_tracker="" gl_code_host=""
@@ -205,9 +180,6 @@ if [[ -n "$STAGE" && -z "$DIR_OVERRIDE" ]]; then
   usage
 fi
 
-# Derive the directory slug from the basename of --path (or take the --dir
-# override). Strip any trailing slashes so `--path foo/` yields `foo`, not an
-# empty basename.
 TARGET="${TARGET%/}"
 PROJECT_DIR="${DIR_OVERRIDE:-$(basename "$TARGET")}"
 
@@ -224,8 +196,7 @@ fi
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 # CDD's required tools (process doc section 2.18), before anything is written. The bash
-# check is inline and parseable by bash 3.2, since sourcing the helper below needs >= 4;
-# the rest goes through the state helper's shared check, which names every missing tool.
+# check is inline and parseable by bash 3.2, since sourcing the helper below needs >= 4.
 if (( BASH_VERSINFO[0] < 4 )); then
   echo "bootstrap-cdd-project.sh: bash >= 4 is required (found $BASH_VERSION); on macOS: brew install bash" >&2
   exit 4
@@ -236,13 +207,12 @@ cdd-require bootstrap-cdd-project.sh git bash jq claude || exit 4
 TEMPLATE_DIR="${TEMPLATE_DIR_OVERRIDE:-$REPO_ROOT/template}"
 [[ -d "$TEMPLATE_DIR" ]] || { echo "error: template dir not found: $TEMPLATE_DIR" >&2; exit 1; }
 
-# Validate overlay directories up front so we fail before touching the target.
+# Validate overlays and adapter bindings before touching the target.
 for overlay in "${OVERLAYS[@]}"; do
   [[ -d "$overlay" ]] || { echo "error: --overlay dir not found: $overlay" >&2; exit 1; }
 done
 
-# Validate the adapter bindings up front too. A backend binds only if CDD ships an
-# adapter for it; anything else is refused rather than written as a dangling shim.
+# Refuse a backend with no shipped adapter rather than write a dangling shim.
 for pair in "tracker:$BIND_TRACKER" "code-host:$BIND_CODE_HOST"; do
   cap="${pair%%:*}" backend="${pair#*:}"
   [[ -z "$backend" ]] && continue
@@ -262,7 +232,7 @@ if [[ -n "$JIRA_KEY" ]] && ! [[ "$JIRA_KEY" =~ $JIRA_KEY_RE ]]; then
   exit 2
 fi
 if [[ -n "$JIRA_SITE" ]]; then
-  # Normalize to https://<host>: the scheme and a trailing slash may be given or not.
+  # Normalize to https://<host>.
   JIRA_SITE="${JIRA_SITE#https://}"
   JIRA_SITE="${JIRA_SITE%/}"
   if ! [[ "$JIRA_SITE" =~ $JIRA_HOST_RE ]]; then
@@ -271,7 +241,6 @@ if [[ -n "$JIRA_SITE" ]]; then
   fi
   JIRA_SITE="https://$JIRA_SITE"
 fi
-# GitLab: one set of coordinates serves either capability, or both.
 if [[ "$BIND_TRACKER" == "gitlab" || "$BIND_CODE_HOST" == "gitlab" ]]; then
   [[ -n "$GITLAB_PROJECT" ]] || { echo "error: a gitlab binding requires --gitlab-project" >&2; exit 2; }
 elif [[ -n "$GITLAB_URL$GITLAB_PROJECT" ]]; then
@@ -283,8 +252,8 @@ if [[ -n "$GITLAB_PROJECT" ]] && ! [[ "$GITLAB_PROJECT" =~ $GITLAB_PROJECT_RE ]]
   exit 2
 fi
 if [[ -n "$GITLAB_PROJECT" ]]; then
-  # Normalize to <scheme>://<host>[:port][/root]: https:// is added to a bare host, a
-  # trailing slash dropped. http:// is kept if given (a self-managed instance may be one).
+  # Normalize to <scheme>://<host>[:port][/root]. http:// is kept if given: a self-managed
+  # instance may use it.
   GITLAB_URL="${GITLAB_URL:-https://gitlab.com}"
   GITLAB_URL="${GITLAB_URL%/}"
   [[ "$GITLAB_URL" == http://* || "$GITLAB_URL" == https://* ]] || GITLAB_URL="https://$GITLAB_URL"
@@ -294,7 +263,6 @@ if [[ -n "$GITLAB_PROJECT" ]]; then
   fi
 fi
 
-# Refuse if target exists and is non-empty.
 if [[ -e "$TARGET" ]]; then
   if [[ ! -d "$TARGET" ]]; then
     echo "error: target exists and is not a directory: $TARGET" >&2
@@ -308,8 +276,7 @@ fi
 
 mkdir -p "$TARGET"
 
-# Copy template tree, excluding BOOTSTRAP.md. Use rsync if available for the exclude;
-# otherwise fall back to cp + rm.
+# Copy the template tree without BOOTSTRAP.md.
 if command -v rsync >/dev/null 2>&1; then  # posture: silent-equivalent
   rsync -a --exclude 'BOOTSTRAP.md' "$TEMPLATE_DIR/" "$TARGET/"
 else
@@ -317,8 +284,7 @@ else
   rm -f "$TARGET/BOOTSTRAP.md"
 fi
 
-# Overlay any seed directories over the template tree, in order. Overlaid files
-# overwrite template files of the same path; substitution below covers them all.
+# Before substitution, so overlaid files are substituted too.
 for overlay in "${OVERLAYS[@]}"; do
   if command -v rsync >/dev/null 2>&1; then  # posture: silent-equivalent
     rsync -a "$overlay/" "$TARGET/"
@@ -327,25 +293,20 @@ for overlay in "${OVERLAYS[@]}"; do
   fi
 done
 
-# Substitute placeholders. The angle brackets keep <PROJECT_NAME> and <PROJECT_DIR>
-# unambiguous. Use a sed delimiter unlikely to appear in any value (#); display
-# names should be plain text.
 escape_sed_repl() {
-  # Escape characters special to sed's replacement side: \, &, and the delimiter (#).
+  # Special on sed's replacement side: \, &, and the delimiter (#).
   printf '%s' "$1" | sed -e 's/[\\&#]/\\&/g'
 }
 
 NAME_ESC=$(escape_sed_repl "$PROJECT_NAME")
 DIR_ESC=$(escape_sed_repl "$PROJECT_DIR")
 
-# Walk every regular file in the target and substitute the angle-bracketed placeholders.
-# Skip binary files (grep -I treats them as non-matching) so an overlay can carry
-# images or other binary assets without sed corrupting them.
+# Substitute the placeholders in every file. `grep -I` skips binary files, which sed would
+# corrupt.
 #
-# Not `sed -i`: BSD/macOS sed reads the next argument as a backup suffix, so the GNU form
-# breaks there. Instead sed writes to one temp file and `cat` copies it back — a
-# truncating write that keeps the file's mode (template scripts carry exec bits; `mv`
-# would not). The temp lives outside $TARGET so the find walk below cannot pick it up.
+# Not `sed -i`: BSD/macOS sed reads the next argument as a backup suffix. `cat` copies the
+# result back because it keeps the file's mode (exec bits), which `mv` would not. The temp
+# file lives outside $TARGET so the find walk cannot pick it up.
 subst_tmp="$(mktemp)"
 trap 'rm -f "$subst_tmp"' EXIT
 while IFS= read -r -d '' f; do
@@ -360,13 +321,9 @@ done < <(find "$TARGET" -type f -print0)
 rm -f "$subst_tmp"
 trap - EXIT
 
-# Write the adapter bindings: one .cdd/<cap> shim per bound capability. The shim
-# reaches the adapter through $HOME, never through this checkout's path, so it works
-# from a clone on any machine that ran `cdd-worktree.sh install`; where the library is
-# missing it exits 4 with the install command, which the resolution ladder treats as
-# a broken adapter (a stop, never a silent fallback). Written after substitution so no
-# placeholder pass touches it; never over an existing file. --recover-bindings above
-# reads these shims back, line for line: a change to the shim's lib= or export lines
+# Write one .cdd/<cap> shim per bound capability (ADR 0011; capability-adapters.md,
+# "Installing a binding"). After substitution, so no placeholder pass touches it.
+# --recover-bindings above reads these shims back: a change to the lib= or export lines
 # changes it too.
 BOUND=""
 write_binding() {
@@ -411,18 +368,13 @@ SHIM
 write_binding tracker "$BIND_TRACKER"
 write_binding code-host "$BIND_CODE_HOST"
 
-# Write the baseline marker: the CDD repo commit this render came from. /cdd-retrofit
-# upgrade mode uses it as the three-way merge base. "unknown" when the script is
-# run outside a git checkout (e.g. shipped standalone).
 mkdir -p "$TARGET/.claude"
 CDD_BASELINE="$(git -C "$SCRIPT_DIR" rev-parse HEAD 2>/dev/null || echo unknown)"
 printf '%s\n' "$CDD_BASELINE" > "$TARGET/.claude/cdd-baseline"
 
-# Resolve the absolute target path for the printed instructions.
 TARGET_ABS="$(cd "$TARGET" && pwd)"
 
-# Stage mode stops here: no git init, no scaffold commit, terse output for the
-# /cdd-retrofit command that drives it.
+# Stage mode stops here.
 if [[ -n "$STAGE" ]]; then
   cat <<EOF
 Staged CDD template render at: $TARGET_ABS
@@ -434,7 +386,6 @@ EOF
   exit 0
 fi
 
-# Initialise git and create the scaffold commit.
 (
   cd "$TARGET"
   git init -b main >/dev/null
@@ -442,12 +393,9 @@ fi
   git -c commit.gpgsign=false commit -m "Initial CDD scaffold" >/dev/null
 )
 
-# Record the new repo in ~/.cdd/handoffs/<repo>/repo.json, so it is locatable before
-# it has any task artifacts. Reuse the state helper's writer (sourced above, for the
-# required-tools check) rather than a second copy of the JSON shape. The writer is
-# advisory — it warns and returns 0 on a failing render or an unwritable dir, so it
-# can't fail the bootstrap under `set -e`. Runs from inside $TARGET, since the writer
-# derives the path from git.
+# Record the new repo in ~/.cdd/handoffs/<repo>/repo.json, so it can be found before it has
+# any task artifacts. The writer only warns on failure, so it cannot fail the bootstrap
+# under `set -e`. Run from inside $TARGET: it derives the path from git.
 ( cd "$TARGET" && cdd-state-write-repo-marker )
 
 cat <<EOF

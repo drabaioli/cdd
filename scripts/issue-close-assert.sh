@@ -1,45 +1,17 @@
 #!/usr/bin/env bash
-# Smoke for the post-merge issue close in cdd-worktree-done and cdd-worktree-gc.
+# Smoke for the post-merge issue close in cdd-worktree-done and cdd-worktree-gc: once a task's
+# PR has merged, both close the refs on its state record through the tracker adapter
+# (ADR 0012: no built-in gh to fall back to) and post one comment linking the merged PR. A ref
+# marked partial (`partial_refs`, ADR 0024) is left open and gets a "Partly done by" comment.
+# Whatever keeps the record (a failed close, a missing or broken adapter) is retried by the
+# next gc --force, which never comments twice. Also covers the GitHub tracker adapter's
+# issue-transition and issue-comment.
 #
-# Once a task's PR has merged, both commands close the issue refs recorded on the
-# task's state record, through the tracker adapter's `issue-transition <ref> closed`
-# (ADR 0012: with no adapter installed there is no built-in gh to fall back to). This
-# pins, for both commands:
-#   - no refs recorded   -> no tracker call at all, cleanup unchanged, and a broken
-#     tracker adapter cannot block it
-#   - a successful close -> one "closed" line per ref, record and refs/cdd removed
-#   - already closed     -> a success: one info line, no warning, no close call made
-#   - a failed close     -> a warning; state record, handoff, plan and refs/cdd kept,
-#     the output says gc can retry, and the next gc --force does
-# plus: gc's dry run lists what it would close and calls no tracker verb; gc reads refs
-# from refs/cdd/<branch> when the record is not local; done closes nothing for a
-# zero-commit branch with no merged PR; a broken tracker adapter stops done before the
-# worktree is touched and keeps only the tasks with refs in gc; the tracker is
-# announced once per run; an adapter without issue-transition skips the close in one
-# line and cleanup proceeds; and the GitHub tracker adapter's issue-transition itself.
-#
-# And the PR link that follows a close: each ref closed now gets one comment naming the
-# merged PR and its URL (from the code-host adapter's pr-merged) and a "linked" line; an
-# already-closed ref gets none, so a gc retry never comments twice; a failed comment is
-# one warning and changes nothing else; an adapter without issue-comment is told once
-# per run; and the GitHub tracker adapter's issue-comment itself.
-#
-# And a ref marked partial on the record (`partial_refs`, ADR 0024): never transitioned,
-# one "left open (partial)" line and one "Partly done by" comment linking the merged PR —
-# in done (mixed, and all-partial through the GitHub adapter) and gc --force; gc's dry
-# run says it would leave it open; and a run where another close fails posts no comment,
-# so the gc retry that follows comments exactly once. Two cases join the halves for real:
-# the mark written by `cdd-state partial-refs` in the feature worktree (what /cdd-pre-pr
-# runs) is the one done reads, and gc reads it from refs/cdd/<branch> when the record is
-# not local (a task finished on another machine).
-#
-# Like code-host-ladder-assert.sh it stands in a local bare repo for origin, gives the
-# helpers their own $HOME, and puts a logging `gh` stub on PATH. A stub code-host
-# adapter (the machine rung) answers pr-merged for the branches in $MERGED. Where the
-# GitHub tracker is wanted, the shipped GitHub adapter runs over the `gh` stub; the stub
-# tracker adapters stand in for other backends. Issue state lives in two files the
-# stubs share: $CLOSED (closed issues) and $FAILING (issues whose close fails), one ref
-# per line. With no adapter at all, nothing may reach `gh` (see "no adapter" below).
+# Fixture: a local bare repo for origin, the helpers' own $HOME, a logging `gh` stub on PATH,
+# and a stub code-host adapter (the machine rung) answering pr-merged for the branches in
+# $MERGED. The GitHub tracker is the shipped adapter over the `gh` stub; stub trackers stand
+# in for other backends. The stubs share issue state in files, one ref per line: $CLOSED
+# (closed issues), $FAILING (issues whose close fails) and $COMMENT_FAILING (whose comment does).
 #
 # Usage: scripts/issue-close-assert.sh   (provisions and tears down its own temp tree)
 
@@ -55,8 +27,7 @@ pass() { echo "ok: $*"; }
 
 [[ -f "$HELPER" ]] || fail "helper not found: $HELPER"
 
-# jq is required: the helpers read the state record's issue refs with it. A missing
-# tool is a failure, never a skip (scripts/ci.sh).
+# A missing tool is a failure, never a skip (scripts/ci.sh).
 command -v jq >/dev/null 2>&1 || fail "jq is required and not installed"
 
 WORK="$(mktemp -d)"
@@ -84,10 +55,8 @@ MERGED="$WORK/merged"
 COMMENTS="$WORK/comments"
 export GH_LOG CLOSED FAILING COMMENT_FAILING MERGED COMMENTS
 
-# Stub gh: logs every call. `issue view` reads $CLOSED; `issue close` fails for a ref in
-# $FAILING and otherwise records the ref in $CLOSED; `issue comment` fails for a ref in
-# $COMMENT_FAILING and otherwise prints the new comment's URL. `pr` answers nothing: no
-# command may ask gh about PRs.
+# Stub gh: logs every call. `issue close` fails for a ref in $FAILING, `issue comment` for one
+# in $COMMENT_FAILING. `pr` answers nothing: no command may ask gh about PRs.
 mkdir -p "$WORK/bin"
 cat > "$WORK/bin/gh" <<'EOF'
 #!/usr/bin/env bash
@@ -109,11 +78,9 @@ exit 0
 EOF
 chmod +x "$WORK/bin/gh"
 
-# make_tracker <dest> <mode>: a stub tracker adapter logging to $TRACKER_LOG, sharing
-# the gh stub's $CLOSED / $FAILING / $COMMENT_FAILING; each comment it posts lands in
-# $COMMENTS, which issue-read returns as the issue's comments. Modes: working; no-transition
-# (does not declare issue-transition); no-comment (does not declare issue-comment);
-# broken (describe exits 1).
+# make_tracker <dest> <mode>: a stub tracker adapter logging to $TRACKER_LOG and sharing the
+# gh stub's state files; its comments land in $COMMENTS, which issue-read returns. Modes:
+# working; no-transition and no-comment (that verb is not declared); broken (describe exits 1).
 make_tracker() {
   mkdir -p "$(dirname "$1")"
   printf '#!/usr/bin/env bash\nMODE=%q LOG=%q\n' "$2" "$TRACKER_LOG" > "$1"
@@ -169,8 +136,8 @@ EOF
   chmod 755 "$HOME_A/.cdd/adapters/code-host"
 }
 
-# use_github_tracker: bind the shipped GitHub tracker adapter at the machine rung; it
-# runs over the `gh` stub on PATH.
+# use_github_tracker: bind the shipped GitHub tracker adapter, over the `gh` stub, at the
+# machine rung.
 use_github_tracker() {
   mkdir -p "$HOME_A/.cdd/adapters"
   printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$GH_ADAPTER" > "$MACHINE_TRACKER"
@@ -197,9 +164,8 @@ reset() {
   make_code_host
 }
 
-# task <branch> <refs as a JSON array, or ""> [<partial refs as a JSON array>] — seeds
-# the handoff, plan and state record, and pushes refs/cdd/<branch> carrying the handoff
-# and state, as cdd-state does.
+# task <branch> <refs as a JSON array, or ""> [<partial refs as a JSON array>] — seeds the
+# handoff, plan and state record, and pushes refs/cdd/<branch> as cdd-state does.
 task() {
   local b="$1" refs="$2" partial="${3:-}" hb sb tree commit
   printf '# Task: %s\n' "$b" > "$DIR/$b.md"
@@ -251,7 +217,7 @@ no_issue_calls() { ! grep -q '^issue' "$GH_LOG" "$TRACKER_LOG"; }
 
 # --- done ----------------------------------------------------------------------
 
-# 1. No refs: no tracker call, cleanup unchanged, even with a broken tracker adapter.
+# 1. No refs: no tracker call, even with a broken tracker adapter.
 reset
 make_tracker "$MACHINE_TRACKER" broken
 task d_norefs ""; merged d_norefs; worktree d_norefs
@@ -279,7 +245,7 @@ record_gone d_ok || fail "done, close: the record should be removed$(show)"
 grep -q "tracker: using adapter .*(github)" "$WORK/err" || fail "done, close: the tracker adapter should be announced$(show)"
 pass "done closes each recorded issue through the GitHub adapter, links the merged PR on each, then cleans up"
 
-# 3. Already closed is a success: an info line, no warning, no close call.
+# 3. Already closed is a success.
 reset
 use_github_tracker
 echo 13 >> "$CLOSED"
@@ -383,7 +349,7 @@ pass "a broken tracker adapter stops done before anything is touched, with no lo
 
 # --- gc ------------------------------------------------------------------------
 
-# 9. Dry run: lists what it would close, calls no tracker verb, deletes nothing.
+# 9. Dry run.
 reset
 use_github_tracker
 task g_dry '["#21"]'; merged g_dry
@@ -395,7 +361,7 @@ record_kept g_dry || fail "gc dry run: something was deleted$(show)"
 pass "gc's dry run lists what it would close and calls no tracker verb"
 
 # 10. --force, GitHub tracker adapter: no refs, success (record only on refs/cdd), already
-# closed, failed, and an unmerged task — all in one run.
+# closed, failed, and unmerged, all in one run.
 reset
 use_github_tracker
 echo 23 >> "$CLOSED"; echo 24 >> "$FAILING"
@@ -423,7 +389,7 @@ grep -qxF "issue comment 22 --body Closed after PR #7 merged: https://github.com
 ! grep -q "^warning" <(grep -v "#24" "$WORK/err") || fail "gc --force: unexpected warning$(show)"
 pass "gc --force closes, treats already-closed as success, keeps a failed close, skips ref-less tasks"
 
-# 11. An adapter: announced once for the whole run; changed:false read as already closed.
+# 11. An adapter, over two tasks; changed:false reads as already closed.
 reset
 make_tracker "$MACHINE_TRACKER" working
 echo ABC-3 >> "$CLOSED"
@@ -450,7 +416,7 @@ run "$MACHINE" cdd-worktree-gc --force
 record_gone g_nt || fail "gc, no issue-transition: the task should still be reaped$(show)"
 pass "an adapter without issue-transition skips the close in one line; cleanup proceeds"
 
-# 12b. An adapter without issue-comment: closes both, says so once, cleanup proceeds.
+# 12b. An adapter without issue-comment: the same, and both refs close.
 reset
 make_tracker "$MACHINE_TRACKER" no-comment
 task g_nc '["ABC-10","ABC-11"]'; merged g_nc
@@ -464,8 +430,8 @@ done
 record_gone g_nc || fail "gc, no issue-comment: the task should be reaped$(show)"
 pass "an adapter without issue-comment closes anyway, says so once, cleanup proceeds"
 
-# 12c. A gc retry after a partly failed close comments only on the ref it closes now,
-# with the PR's url from gc's own merge check.
+# 12c. A gc retry after a partly failed close comments only on the ref it closes now, with the
+# PR's url from gc's own merge check.
 reset
 make_tracker "$MACHINE_TRACKER" working
 echo ABC-13 >> "$FAILING"
@@ -488,8 +454,7 @@ pass "a gc retry never comments twice, and links the PR from its own merge check
 
 PARTLY="Partly done by PR #7, merged: https://github.com/o/r/pull/7. Left open for the rest."
 
-# 12d. done, mixed: the complete ref closes and is linked; the partial one is left open
-# and gets the "Partly done" comment, once.
+# 12d. done, mixed: one complete ref, one partial.
 reset
 make_tracker "$MACHINE_TRACKER" working
 task d_partial '["ABC-1","ABC-2"]' '["ABC-2"]'; merged d_partial; worktree d_partial
@@ -505,7 +470,7 @@ grep -qx "issue ABC-2: linked PR #7" "$WORK/out" || fail "done, partial: expecte
 record_gone d_partial || fail "done, partial: the record should be removed$(show)"
 pass "done closes the complete ref and leaves the partial one open, linking the merged PR once"
 
-# 12e. done, all refs partial, GitHub adapter: nothing closes, the comment is posted.
+# 12e. done, all refs partial, GitHub adapter.
 reset
 use_github_tracker
 task d_allpartial '["#51"]' '["#51"]'; merged d_allpartial; worktree d_allpartial
@@ -516,7 +481,7 @@ grep -qxF "issue comment 51 --body $PARTLY" "$GH_LOG" || fail "done, all partial
 record_gone d_allpartial || fail "done, all partial: the record should be removed$(show)"
 pass "done with every ref partial closes nothing and links the merged PR"
 
-# 12f. gc dry run: says which refs it would close and which it would leave open.
+# 12f. gc dry run with a partial ref.
 reset
 make_tracker "$MACHINE_TRACKER" working
 task g_pdry '["ABC-1","ABC-2"]' '["ABC-2"]'; merged g_pdry
@@ -527,8 +492,8 @@ no_issue_calls || fail "gc dry run, partial: a tracker call was made$(show)"
 record_kept g_pdry || fail "gc dry run, partial: something was deleted$(show)"
 pass "gc's dry run lists the partial ref as left open, with no tracker call"
 
-# 12g. gc --force: a partial ref is not transitioned, is commented once, and the task
-# reaped — with the record only on refs/cdd/<branch>, so the mark is read from there.
+# 12g. gc --force with a partial ref, the record only on refs/cdd/<branch> (a task finished on
+# another machine).
 reset
 make_tracker "$MACHINE_TRACKER" working
 task g_pforce '["ABC-3"]' '["ABC-3"]'; merged g_pforce
@@ -557,8 +522,8 @@ run "$MACHINE" cdd-worktree-gc --force
 record_gone d_pretry || fail "partial retry: the task should be reaped$(show)"
 pass "a partial ref is linked only on the run that reaps, so a gc retry never comments twice"
 
-# 12h2. The issue already carries this PR's partly-done link (done linked it, then failed
-# to remove the worktree or delete refs/cdd): a rerun reads it and does not post again.
+# 12h2. The issue already carries this PR's partly-done link (done linked it, then failed to
+# remove the worktree or refs/cdd): a rerun does not post again.
 reset
 make_tracker "$MACHINE_TRACKER" working
 jq -nc --arg b "$PARTLY" '{ref: "ABC-6", body: $b}' > "$COMMENTS"
@@ -570,9 +535,8 @@ grep -qx "issue ABC-6: PR #7 already linked" "$WORK/out" || fail "partial, alrea
 record_gone d_plinked || fail "partial, already linked: the record should be removed$(show)"
 pass "a partial ref whose issue already carries the PR's link is not commented on again"
 
-# 12i. End to end through the real verb: the record carries only issue_refs, the feature
-# worktree marks one ref with `cdd-state partial-refs` (as /cdd-pre-pr does), and done
-# leaves exactly that ref open while closing the other.
+# 12i. End to end through the real verb: the feature worktree marks one ref with
+# `cdd-state partial-refs`, as /cdd-pre-pr does, and done reads that mark.
 mark_partial() {
   # shellcheck source=/dev/null
   source "$STATE_HELPER"
@@ -613,8 +577,8 @@ pass "a broken tracker adapter keeps the tasks with refs and reaps the rest"
 
 # --- no adapter: skip with one line, never gh (ADR 0012) -------------------------
 
-# 14. No tracker adapter, a merged PR: done warns naming the refs, keeps the record for
-# gc, and a gc --force with still no tracker keeps the task too. gh is never called.
+# 14. No tracker adapter, a merged PR: done warns naming the refs and keeps the record; gc
+# --force keeps it too until a tracker is installed. gh is never called.
 reset
 task n_done '["#41"]'; merged n_done; worktree n_done
 run "$WORK/wt-n_done" cdd-worktree-done
@@ -639,8 +603,8 @@ grep -qx "issue #41: closed" "$WORK/out" || fail "gc, tracker installed later: t
 record_gone n_done || fail "gc, tracker installed later: the task should be reaped$(show)"
 pass "no tracker adapter: done and gc skip the close with one line, keep the record, and gc closes once one is installed"
 
-# 15. No code-host adapter: a task with refs cannot be confirmed merged, so done warns
-# and keeps the record (never silently reaps or closes), and gc reaps nothing.
+# 15. No code-host adapter: a task with refs cannot be confirmed merged, so done warns and
+# keeps the record, and gc reaps nothing.
 reset
 rm -f "$HOME_A/.cdd/adapters/code-host"
 use_github_tracker

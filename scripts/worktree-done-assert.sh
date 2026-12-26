@@ -1,48 +1,20 @@
 #!/usr/bin/env bash
-# Smoke for cdd-worktree-done's removal and branch-deletion paths.
+# Smoke for cdd-worktree-done: what stops the removal, which removal failure offers sudo (only
+# a permission error), how the branch is resolved (by ancestry, by the merged PR's head_sha,
+# or by the prompt), project-rung adapters, and the unattended modes (--non-interactive,
+# --json; ADR 0046), one case per reason code.
 #
-# Removal:
-#   - run from a subdirectory, done removes the WHOLE worktree, not that subdirectory
-#   - an untracked file stops done before anything is removed, and is named
-#   - a permission error (a read-only directory of ignored build output) is the only
-#     failure that offers `sudo rm -rf`; "y" removes and prunes, "n" leaves it
-#   - any other removal failure — a locked worktree, a path git says is not a working
-#     tree — aborts with git's message, nothing deleted, and no sudo
-#   - a worktree with a populated submodule: dirt inside it, or a submodule commit on no
-#     remote branch or tag (on a ref, only in the reflog, or in a deinit'ed clone),
-#     stops done before anything moves, naming it; a file written after the checks
-#     stops the removal; locked still aborts and a permission error still offers sudo; a
-#     clean one, holding a commit only a remote tag has, is removed with its branch,
-#     handoff, plan and state
+# Unattended, under --json stdout is exactly one JSON object; stdin is never read and sudo
+# never run. A `refused` run leaves every artifact in place and closes no issue; a `failed`
+# one reports what was already closed or removed.
 #
-# Branch resolution:
-#   - merged by ancestry -> `git branch -d`, handoff removed
-#   - a merged PR whose head_sha is the local tip -> force-deleted, handoff removed
-#   - a merged PR whose head_sha descends from the local tip (the branch is behind its
-#     PR: commits pushed from elsewhere) -> force-deleted too, fetching the head
-#   - a merged PR at other commits (a reused branch name), or one reporting no
-#     head_sha -> never force-deleted: the keep/delete/abort prompt
-#   - no merged PR -> the prompt; abort keeps the branch
-#   - a head mismatch closes no issue, even when the human deletes the branch
-#
-# Project-rung adapters (relative .cdd/ symlinks into the feature worktree, like this
-# repo's): a squash-merged branch is force-deleted and its issue closed through them,
-# since every adapter call happens before the worktree is removed.
-#
-# Unattended (--non-interactive, --json; ADR 0046): one case per reason code. Under
-# --json stdout is exactly one JSON object; stdin is never read and sudo never run. A
-# `refused` run leaves the worktree, branch, handoff, plan and state in place and closes
-# no issue; a `failed` one reports what was already closed or removed.
-#
-# Like issue-close-assert.sh it stands in a local bare repo for origin and gives the
-# helper its own $HOME. A stub code-host adapter (the machine rung) answers pr-merged
-# for the branches in $MERGED, with head_sha chosen by $HEADMODE: match (the local
-# branch's tip), url (match, with a PR url), mismatch (a fixed foreign SHA), missing (no
-# field), down (the call fails), or a literal SHA (the PR's head on origin, ahead of the
-# local branch). A logging `sudo`
-# stub on PATH restores write permission and runs its arguments, so the sudo path runs
-# without real sudo; a `git` wrapper fakes the "not a working tree" failure, which the
-# top-level removal target no longer reaches through normal use.
+# Fixture: a local bare repo for origin and the helper's own $HOME. A stub code-host adapter
+# (the machine rung) answers pr-merged for the branches in $MERGED, with head_sha chosen by
+# $HEADMODE: match (the local branch's tip), url (match, with a PR url), mismatch (a fixed
+# foreign SHA), missing (no field), down (the call fails), or a literal SHA (the PR's head on
+# origin, ahead of the local branch). A logging `sudo` stub restores write permission and runs
+# its arguments; a `git` wrapper fakes the "not a working tree" failure, which normal use no
+# longer reaches.
 #
 # Usage: scripts/worktree-done-assert.sh   (provisions and tears down its own temp tree)
 
@@ -56,8 +28,7 @@ pass() { echo "ok: $*"; }
 
 [[ -f "$HELPER" ]] || fail "helper not found: $HELPER"
 
-# jq is required: the helper reads the code host's pr-merged answer with it. A missing
-# tool is a failure, never a skip (scripts/ci.sh).
+# A missing tool is a failure, never a skip (scripts/ci.sh).
 command -v jq >/dev/null 2>&1 || fail "jq is required and not installed"
 
 # Physical path: done removes `git rev-parse --show-toplevel`, which resolves symlinks.
@@ -98,8 +69,8 @@ exec "$@"
 EOF
 chmod +x "$WORK/bin/sudo"
 
-# A git wrapper, on PATH only where asked: `worktree remove` fails as on a path that is
-# not a working tree; everything else is the real git.
+# A git wrapper, on PATH only where asked: `worktree remove` fails as on a path that is not a
+# working tree.
 mkdir -p "$WORK/gitwrap"
 printf '#!/usr/bin/env bash\nREAL_GIT=%q\n' "$(command -v git)" > "$WORK/gitwrap/git"
 cat >> "$WORK/gitwrap/git" <<'EOF'
@@ -179,7 +150,7 @@ no_sudo() { [[ ! -s "$SUDO_LOG" ]]; }
 
 # --- removal -------------------------------------------------------------------
 
-# 1. From a subdirectory: the whole worktree goes, not just the directory run from.
+# 1. From a subdirectory: the whole worktree goes.
 worktree a_sub zero
 ( cd "$WORK/wt-a_sub"; mkdir -p sub/dir; echo x > sub/dir/f; git add sub; git commit -q -m sub )
 git -C "$MACHINE" merge -q --ff-only a_sub
@@ -205,13 +176,13 @@ has_branch b_untracked || fail "untracked: the branch was deleted$(show)"
 no_sudo || fail "untracked: sudo was called$(show)"
 pass "an untracked file stops done before removal, naming the file"
 
-# 3. A permission error is the one failure that offers sudo. Root bypasses permissions,
-# so the failure cannot be produced there.
+# 3. A permission error is the one failure that offers sudo. Root bypasses permissions, so
+# it cannot be produced there.
 if [[ "$(id -u)" == 0 ]]; then
   echo "ok: skipped the permission-error case (running as root)"
 else
-  # Ignored build output in a read-only directory: git deletes ignored files, so this is
-  # what a root-owned container build looks like to it. info/exclude is shared.
+  # Ignored build output in a read-only directory: git deletes ignored files, so to it this is
+  # what a root-owned container build looks like. info/exclude is shared.
   echo "build/" >> "$MACHINE/.git/info/exclude"
   perm_tree() {
     worktree "$1" zero
@@ -367,7 +338,7 @@ fi
 
 # --- branch resolution ---------------------------------------------------------
 
-# 6. Merged by ancestry: -d, handoff removed.
+# 6. Merged by ancestry.
 worktree f_anc zero
 run "" "$WORK/wt-f_anc" cdd-worktree-done
 [[ $RC -eq 0 ]] || fail "ancestry: exited $RC$(show)"
@@ -375,7 +346,7 @@ run "" "$WORK/wt-f_anc" cdd-worktree-done
 [[ ! -e "$DIR/f_anc.md" ]] || fail "ancestry: the handoff was kept$(show)"
 pass "a branch merged by ancestry is deleted with its handoff"
 
-# 7. Squash-merged, head_sha is the local tip: force-deleted.
+# 7. Squash-merged, head_sha is the local tip.
 worktree f_sq; echo f_sq >> "$MERGED"; echo match > "$HEADMODE"
 run "" "$WORK/wt-f_sq" cdd-worktree-done
 [[ $RC -eq 0 ]] || fail "squash, match: exited $RC$(show)"
@@ -384,8 +355,8 @@ grep -q "squash-merged via PR #7, force-deleting" "$WORK/out" || fail "squash, m
 [[ ! -e "$DIR/f_sq.md" ]] || fail "squash, match: the handoff was kept$(show)"
 pass "a merged PR whose head is the local tip force-deletes the branch"
 
-# 7b. Squash-merged, the PR's head is ahead of the local tip (a commit pushed from
-# another clone, never fetched here): it contains every local commit, so force-deleted.
+# 7b. Squash-merged, the PR's head is ahead of the local tip (pushed from another clone, never
+# fetched here): it contains every local commit, so force-deleted.
 worktree f_behind
 git -C "$WORK/wt-f_behind" push -q origin f_behind
 ( cd "$WORK/seed"; git fetch -q origin f_behind; git checkout -q -b f_behind FETCH_HEAD
@@ -411,7 +382,7 @@ has_branch f_mm || fail "squash, mismatch: the branch was deleted$(show)"
 [[ -f "$DIR/f_mm.md" ]] || fail "squash, mismatch: the handoff was removed$(show)"
 pass "a merged PR at other commits than the tip falls to the prompt, never force-deletes"
 
-# 9. Merged PR with no head_sha: unconfirmed, the prompt.
+# 9. Merged PR with no head_sha: the prompt.
 worktree f_nohead; echo f_nohead >> "$MERGED"; echo missing > "$HEADMODE"
 run "k" "$WORK/wt-f_nohead" cdd-worktree-done
 [[ $RC -eq 0 ]] || fail "squash, no head: exited $RC$(show)"
@@ -420,8 +391,8 @@ has_branch f_nohead || fail "squash, no head: the branch was deleted$(show)"
 [[ -f "$DIR/f_nohead.md" ]] || fail "squash, no head: the handoff was removed$(show)"
 pass "a merged PR reporting no head commit falls to the prompt"
 
-# 10. No merged PR: the prompt; abort keeps the branch — and the worktree, since the
-# branch is decided before anything is removed.
+# 10. No merged PR: the prompt. Abort keeps the worktree too, since the branch is decided
+# before anything is removed.
 worktree f_open
 run "a" "$WORK/wt-f_open" cdd-worktree-done
 [[ $RC -eq 1 ]] || fail "unmerged, abort: expected exit 1, got $RC$(show)"
@@ -442,9 +413,9 @@ grep -qF "Not closing #5: merged PR #7 is for other commits than 'f_mmd'." "$WOR
   || fail "mismatch, delete: expected the not-closing line$(show)"
 pass "a head mismatch closes no issue, even when the branch is deleted"
 
-# 12. Project-rung adapters: the feature worktree's own .cdd/ binds both, through
-# relative symlinks that die with it. The machine-rung code host stays installed and
-# must lose; its body is reused with a logging line, so only the rung differs.
+# 12. Project-rung adapters: the feature worktree's own .cdd/ binds both, through relative
+# symlinks that die with it. The machine-rung code host stays installed and must lose; its
+# body is reused with a logging line, so only the rung differs.
 PROJ_LOG="$WORK/proj.log"; export PROJ_LOG
 worktree p_sq zero
 ( cd "$WORK/wt-p_sq"
@@ -518,7 +489,7 @@ task() {
   touch "$DIR/$1.plan.md"
   printf '{"stage":"pr_open","issue_refs":["#5"]}\n' > "$DIR/$1.state.json"
 }
-# Afterwards, record where the caller's shell is and what is left on its stdin.
+# Run done, then record where the caller's shell is and what is left on its stdin.
 done_then() {
   local rc=0
   cdd-worktree-done "$@" || rc=$?
@@ -538,7 +509,7 @@ json() {
   [[ "$(tail -n 1 "$WORK/after")" == dy ]] || fail "$label: stdin was read$(show)"
   no_sudo || fail "$label: sudo was called$(show)"
 }
-# untouched <label> <branch> — nothing removed, no issue closed, whatever was reported.
+# untouched <label> <branch> — nothing removed, no issue closed.
 untouched() {
   { [[ -d "$WORK/wt-$2" ]] && listed "$WORK/wt-$2" && has_branch "$2"; } || fail "$1: worktree or branch touched$(show)"
   [[ -f "$DIR/$2.md" && -f "$DIR/$2.plan.md" && -f "$DIR/$2.state.json" ]] || fail "$1: a task file was removed$(show)"
@@ -717,7 +688,7 @@ failed unsafe_worktree u_late "kept kept kept kept kept not_removed"
 : > "$LATE"
 pass "a file written after the checks is failed as unsafe_worktree, and kept"
 
-# The same without a submodule, where git's own check is what stops the removal.
+# The same without a submodule, where git's own check stops the removal.
 task u_late2; echo u_late2 >> "$MERGED"; echo "$WORK/wt-u_late2/late.txt" > "$LATE"
 failed unsafe_worktree u_late2 "kept kept kept kept kept not_removed"
 [[ -f "$WORK/wt-u_late2/late.txt" ]] || fail "late write, no submodule: the file was deleted$(show)"

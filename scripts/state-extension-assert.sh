@@ -1,36 +1,17 @@
 #!/usr/bin/env bash
 # Regression guard for extension fields on the state record (process doc §2.13).
 #
-# The point is NOT that `cdd-state set-field` works — it is that a foreign top-level
-# key survives every verb that rewrites the record. That property is free today,
-# because `set`, `lane`, `issue-refs`, `partial-refs` and `set-field` all build a jq
-# filter of field *assignments*
-# over the existing file; it would be silently lost the day one of them is refactored
-# into a rebuild-from-scratch form. So the assertions below are written against
-# behaviour ("both foreign keys are still byte-identical after this write"), never
-# against the current filter.
+# The point is NOT that `cdd-state set-field` works, but that a foreign top-level key survives
+# every verb that rewrites the record. That is free while each verb's jq filter only assigns
+# fields on the existing file, and would be lost silently if one were refactored to rebuild the
+# record. So assert behaviour, never the current filter.
 #
-# The record is seeded with two foreign keys: an `x-` field written through the new
-# verb, and a hand-written non-`x-` key standing in for a field a NEWER CDD writes and
-# this helper knows nothing about. Both must round-trip.
+# Also covers set-field's own contract, and `issue-refs` and `partial-refs`: `get` flattens the
+# array to one ref per line (what /cdd-pre-pr loops over), and a second call REPLACES the list,
+# unlike base_branch and lane. `partial-refs` refuses a ref outside issue_refs: a typo there
+# would leave the real issue unmarked, and it would close after the merge.
 #
-# Also covered: value round-trip by JSON type (null included, as a present null-valued
-# field), CDD's own fields untouched, every rejection leaving the file byte-identical,
-# never fabricating an absent record, --branch vs cwd-derivation targeting different
-# records, and the write reaching refs/cdd/<branch> on origin.
-#
-# `issue-refs` gets its own block on top of the passthrough sequence, because two of its
-# properties are contracts other code depends on and neither is visible from the record
-# alone: `cdd-state get` flattens the array to one ref per line (what /cdd-pre-pr loops
-# over), and a second call REPLACES the list rather than appending to it (the field is
-# amendable, unlike base_branch and lane) — a property a refactor could silently invert.
-# `partial-refs` gets one too: the same replace semantics plus a zero-ref clear to [],
-# a cwd-derived record, and the refusal of a ref outside issue_refs (a typo there would
-# leave the real issue unmarked, and it would close after the merge).
-#
-# Usage: scripts/state-extension-assert.sh
-# Takes no arguments; it provisions and tears down its own temp tree. Requires jq
-# (cdd-state stops without it).
+# Usage: scripts/state-extension-assert.sh   (provisions and tears down its own temp tree)
 
 set -euo pipefail
 
@@ -42,8 +23,7 @@ pass() { echo "ok: $*"; }
 
 [[ -f "$HELPER_STATE" ]] || fail "helper not found: $HELPER_STATE"
 
-# jq is required: without it the helper skips state writes, leaving nothing to test. A
-# missing tool is a failure, never a skip (scripts/ci.sh).
+# A missing tool is a failure, never a skip (scripts/ci.sh).
 command -v jq >/dev/null 2>&1 || fail "jq is required and not installed"
 
 WORK="$(mktemp -d)"
@@ -51,8 +31,7 @@ trap 'rm -rf "$WORK"' EXIT
 
 # Isolate from the caller's git identity / signing config; keep runs deterministic.
 export GIT_CONFIG_SYSTEM=/dev/null
-# The sync to refs/cdd/<branch> is opt-in (ADR 0022); this gate asserts the push,
-# so its throwaway global config turns it on (the --global form).
+# The sync to refs/cdd/<branch> is opt-in (ADR 0022); this gate asserts the push, so turn it on.
 export GIT_CONFIG_GLOBAL="$WORK/gitconfig"
 cat > "$GIT_CONFIG_GLOBAL" <<'GITCONFIG'
 [user]
@@ -92,8 +71,7 @@ DIR="$HOME_DIR/.cdd/handoffs/$(basename "$CLONE")"
 FILE="$DIR/$FEATURE.state.json"
 FILE_OTHER="$DIR/$OTHER.state.json"
 
-# Run cdd-state inside the clone with the throwaway HOME. Echoes the exit status of
-# the call itself, never the subshell's setup.
+# Run cdd-state inside the clone with the throwaway HOME.
 run_state() {
   (
     cd "$CLONE"
@@ -105,7 +83,7 @@ run_state() {
   )
 }
 
-# Exit status of a call expected to fail, with output swallowed.
+# Exit status of a call expected to fail.
 status_of() {
   set +e
   run_state "$@" >/dev/null 2>&1
@@ -132,8 +110,8 @@ run_state set-field "$X_KEY" "$X_VALUE" >/dev/null 2>&1 \
   || fail "set-field did not store the value verbatim: $(field_of "$FILE" "$X_KEY")"
 pass "set-field wrote a nested object value verbatim"
 
-# The second foreign key is written by hand, with no `x-` prefix: it stands in for a
-# field a NEWER CDD writes, which this helper must also pass through rather than drop.
+# The second foreign key is written by hand, with no `x-` prefix: it stands in for a field a
+# NEWER CDD writes, which this helper must also pass through.
 FUTURE_KEY="future_cdd_field"
 FUTURE_VALUE='{"written_by":"a newer cdd","v":2}'
 tmp="$(mktemp "$FILE.XXXXXX")"
@@ -177,9 +155,8 @@ run_state set-field x-third '[1,2,3]' >/dev/null 2>&1 || fail "set-field x-third
   || fail "set-field changed CDD's own fields: $before -> $(own_fields)"
 pass "set-field left schema_version/branch/stage/pr/base_branch/lane/issue_refs/partial_refs/sessions untouched"
 
-# 5. Value round-trip by JSON type. `null` lands as a PRESENT null-valued field —
-#    absent and null carry distinct meaning in this record (`pr`, `lane`), so removal
-#    is deliberately not what `null` means.
+# 5. Value round-trip by JSON type. `null` lands as a PRESENT null-valued field: absent and null
+#    mean different things in this record (`pr`, `lane`), so `null` is deliberately not removal.
 for pair in 'x-obj:{"a":[1,{"b":null}]}' 'x-arr:[1,"two",null,true]' 'x-str:"a string"' 'x-num:4.5' 'x-bool:false' 'x-nul:null'; do
   key="${pair%%:*}"; value="${pair#*:}"
   run_state set-field "$key" "$value" >/dev/null 2>&1 \
@@ -191,8 +168,7 @@ done
   || fail "set-field <key> null must leave a present null-valued field, not an absent one"
 pass "object, array, string, number, boolean and null values all round-trip (null stays present)"
 
-# 5b. The issue-refs list: stored as written, flattened one-per-line by `get`, and
-#     REPLACED (not appended to) by a second call.
+# 5b. The issue-refs list: stored as written, flattened by `get`, REPLACED by a second call.
 [[ "$(field_of "$FILE" issue_refs)" == '["#97","12"]' ]] \
   || fail "issue-refs did not store the refs as a JSON array of strings: $(field_of "$FILE" issue_refs)"
 got="$(run_state get issue_refs 2>/dev/null)"
@@ -215,8 +191,8 @@ rc="$(status_of issue-refs "$ABSENT" '#1')"
   || fail "issue-refs fabricated a record at $DIR/$ABSENT.state.json"
 pass "issue-refs never fabricates an absent record"
 
-# 5c. The partial-refs list: stored as written on the cwd-derived record, flattened by
-#     `get`, replaced whole by a second call, and cleared to [] by a call with no refs.
+# 5c. The partial-refs list: the same on the cwd-derived record, and cleared to [] by a call
+#     with no refs.
 [[ "$(field_of "$FILE" partial_refs)" == '["12"]' ]] \
   || fail "partial-refs did not store the refs as a JSON array of strings: $(field_of "$FILE" partial_refs)"
 run_state partial-refs '#97' '12' >/dev/null 2>&1 || fail "partial-refs with two refs failed"
