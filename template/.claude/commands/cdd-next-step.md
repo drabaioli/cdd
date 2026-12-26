@@ -158,7 +158,7 @@ Both bounds must hold. **Discovery**: there is nothing to find out — the one-s
 
 Qualifies: ticking a roadmap box; a typo; adding a roadmap phase; adding a small utility script whose behaviour you can state in full; a mechanical rename across a few files. Does not: a three-line change whose consequence you would want reasoned about; a multi-file change you can specify in a sentence but could not justify without explanation.
 
-**Recommend one lane in a single line**, naming which bound decided it — then do as the user says, in either direction, unconditionally (checkpoint 2). Do not refuse or re-argue a task the user declares small, and do not quietly take the small lane for a task they kept on the standard one.
+**Recommend one lane** in the §5 digest, not as a question of its own — then do as the user says, in either direction, unconditionally (checkpoint 2). Do not refuse or re-argue a task the user declares small, and do not quietly take the small lane for a task they kept on the standard one.
 
 The lane changes three things downstream, and nothing else: the handoff is thinner (§5), the state record carries a marker (§7), and `cdd-worktree` opens the worktree on `/cdd-small-change` instead of `/cdd-plan` (§8).
 
@@ -171,13 +171,13 @@ Standard lane only. The plan session researches what lies outside the repo — t
 - **standard** — a few independent questions, each worth its own look.
 - **deep** — a wide question where the state of the art should shape the design.
 
-The budgets behind each tier live in `/cdd-plan`, not here. **Recommend a depth and the questions research must answer, in a line or two.** Ask only what the repo cannot answer: what nobody here knows how to do, and — where the task holds a real design choice — how others solve it. Then do as the user says. "Leave it to the planner" is a valid answer: the handoff then carries no `## Research` section and the planner decides.
+The budgets behind each tier live in `/cdd-plan`, not here. **Recommend a depth and the questions research must answer** in the §5 digest, not as a question of its own. Ask only what the repo cannot answer: what nobody here knows how to do, and — where the task holds a real design choice — how others solve it. Then do as the user says. "Leave it to the planner" is a valid answer: the handoff then carries no `## Research` section and the planner decides.
 
 Never scope research on the small-change lane. A task that needs anything looked up outside the repo fails the discovery bound — recommend the standard lane instead.
 
 ## 5. Draft the handoff
 
-When the user signals they're ready, draft:
+Draft once the §4 questions are settled, or straight away with none open:
 
 **Branch name**: short, lowercase, underscore-separated. No `fix/` / `feature/` prefix. Derive from the task (e.g. `imu_calibration_wiring`, `setpoint_timeout_handling`). This holds in every mode, issue-driven included: never encode issue references in the branch name.
 
@@ -202,9 +202,9 @@ The prompt is a plain task spec: no standing instructions about planning, commit
 
 **Multi-PR issue** (§3-intent): Notes carry the whole phase, exact lines included. `## Roadmap reference` holds the phase's first line marked `(added by this task)` when this task also does it, else `None — adds the phase in Notes`.
 
-Then, immediately before asking for approval, print a short digest of the handoff in chat, following the `CLAUDE.md` rule — short, plain, only what changes the answer — so the human can approve or push back without opening the handoff. What usually earns a line: what the task is and which lane it takes, how much research the plan session should do (or that it is left to the planner), why it is worth doing now, what "done" means, the proposed phase for a multi-PR issue and whether this task also does its first line, anything deliberately out of scope, and any question deferred to `/cdd-plan`. Say what applies and drop the rest.
+Then print a digest, following "Talking to the human" in `CLAUDE.md`. It names the lane in one word (`standard`, or `fast` for the small-change lane); on the standard lane, the research (`no research`, what will be looked into, or left to the planner); and for a multi-PR issue, the proposed phase. No line says that no roadmap item is added. Show the full draft only if asked.
 
-Show the draft for approval. Iterate if needed.
+One approval covers the handoff, the lane and the research depth (checkpoint 2). Wait for it, then go straight to §7 and §8 without asking again.
 
 ## 7. Write the handoff file
 
@@ -255,7 +255,6 @@ Run each as its own call, not chained, so a `cdd-state` too old for `lane` or `i
 After writing, print exactly:
 
 ```
-Handoff written: ~/.cdd/handoffs/<repo>/<branch>.md
-Next: cdd-worktree <branch>   (opens a plan session on /cdd-plan; /cdd-implement follows in a fresh session)
-                              (small-change lane: opens on /cdd-small-change, which does the whole build)
+Handoff: ~/.cdd/handoffs/<repo>/<branch>.md
+Next: cdd-worktree <branch>
 ```

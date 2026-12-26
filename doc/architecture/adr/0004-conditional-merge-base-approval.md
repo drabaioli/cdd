@@ -1,6 +1,6 @@
 # 0004: Make the merge-base approval checkpoint conditional
 
-**Status:** Accepted
+**Status:** Accepted; amended by [0050](0050-one-rule-for-what-commands-print.md) (an automatic merge prints no notice beforehand)
 
 ## Context
 

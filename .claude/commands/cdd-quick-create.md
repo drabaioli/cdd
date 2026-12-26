@@ -57,7 +57,7 @@ Write the artifact(s) and a README directly into the target — no overlay, no s
 
 ## 5. Offer a smoke test
 
-Offer — don't force — a minimal check that it works: run it once on a representative input, or a tiny happy-path invocation. Respect a "no". If it runs, note that in the summary; if it fails, fix it before moving on.
+Offer — don't force — a minimal check that it works: run it once on a representative input, or a tiny happy-path invocation. Respect a "no". If it fails, fix it before moving on.
 
 ## 6. Offer git init and one local commit
 
@@ -81,10 +81,4 @@ Requires an authenticated `gh` and the step-6 commit. Skip entirely if the user 
 
 ## 8. Summary
 
-Report:
-
-- The name and target path.
-- What was written: the artifact(s) and the README, plus any optional extras (inline dependency metadata, license header).
-- Whether a smoke test ran and its result.
-- Whether a local commit was made (step 6) and whether a GitHub repo was created (step 7).
-- That this is a **deliverable**, not a project: there is no roadmap, worktree helper, or `/cdd-pre-pr` lifecycle. If it later grows into a project, `/cdd-retrofit` can install CDD onto it.
+Print a closing report, following "Talking to the human" in `CLAUDE.md`: the target path, how to run it, and the smoke test if it failed or was skipped.

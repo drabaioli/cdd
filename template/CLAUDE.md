@@ -63,14 +63,18 @@ Keep the runner the **single source of the gate sequence**: CI delegates to it �
 
 ## Talking to the human
 
-Anything printed for the human — a checkpoint digest, a session's closing report, a question — is **short, plainly worded, and only what changes their answer**.
+Anything printed for the human (a digest, an assessment, a triage, a closing report, a question) is read in seconds, often by someone who has not followed the work: **short, plainly worded, and only what changes their answer**.
 
-- **Short.** A few lines. Long enough to decide against, short enough to be read rather than skimmed; a wall of text turns a checkpoint into a rubber stamp.
-- **Plain.** Ordinary words, not the project's own vocabulary — "the tests that cover the parser all pass", not "the parser suite's coverage gate is green". Name a mechanism only when the human needs it to act.
-- **Only what decides.** What the thing is, why, and anything that would change the answer. Leave out what they will see anyway at review time: the file list, the internal mechanics, the log of how you got there.
-- **Silent when normal.** A check that passed or a default that held prints nothing; only what needs the human or changes their answer gets a line.
+- **Why first.** A digest or report opens with the problem, who hits it and what changes for them, in a sentence or three.
+- **Then at most 6 one-line bullets.** Always listed, even past the 6, one line each: failures, deviations from the requirements, existing tests the change alters, and what the human must decide. Nothing else goes past the cap; merge or drop the weakest point instead, but never one that would change the answer.
+- **Plain.** Ordinary words, not the project's own vocabulary: "the tests that cover the parser all pass", not "the parser suite's coverage gate is green".
+- **Once.** Say nothing twice: not within the digest, not in the question, not from an earlier message or a diagram.
+- **The choice, not its justification**, unless it departs from what they asked or they must weigh it.
+- **Silent when normal.** A check that passed, a default that held or a thing not done gets no line; nor do the file list, the internal mechanics or the log of how you got there. Where a status list is asked for, mark each item ✓ or ✗, with words only on ✗.
+- **A yes is acted on.** Never ask again for what was just approved; apply a yes that comes with changes without a new approval, unless a change opens a question only they can settle. Ask related things together; ask apart what is safer or easier to decide on its own.
+- **End with the question, or with one short next step.**
 
-Correctness outranks brevity — if a point cannot be made both plainly and correctly in the space, say it correctly.
+Correctness outranks brevity: if a point cannot be made both plainly and correctly in the space, say it correctly.
 
 ## Writing changes
 

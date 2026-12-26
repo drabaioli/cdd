@@ -48,7 +48,7 @@ Run the **check runner `CLAUDE.md` declares** under Build & test — the single 
 <the check runner CLAUDE.md declares>   2>&1 | tail -40; echo "EXIT:${PIPESTATUS[0]}"
 ```
 
-Report each gate as pass ✓ / fail ✗ from the runner's summary. On failure, include the captured tail. **A missing tool is a failure, never a skip** — say which tool to install; an older runner's *skipped* counts as failed too.
+The result goes in step 9's checklist, with the captured tail on failure. **A missing tool is a failure, never a skip** — say which tool to install; an older runner's *skipped* counts as failed too.
 
 If `CLAUDE.md` declares no runner — a placeholder still in angle brackets declares nothing — run each gate command it lists under Build & test in turn, with the same capture, and note the missing runner for step 6. If it lists none, say so and mark the checklist's check-runner line ✗.
 
@@ -71,7 +71,7 @@ Spawn the `cdd-reviewer` subagent with its brief: `$BASE_BRANCH`; the changed fi
 
 Fix a clear defect yourself — one with a single obvious fix inside the branch's scope — and rerun the gates it touches; it rides in step 10's commit. Flag only what needs a judgement call: a design change, wider scope, or more than one reasonable fix. If the change establishes a convention that should become the project norm, update the coding standard accordingly.
 
-Report the requirements criterion by criterion: name any the diff does not satisfy, and any it satisfies differently than stated — even if it looks right. A criterion the plan records as amended or dropped is not a miss: report it as an approved amendment, with what replaced it.
+Check the requirements criterion by criterion: name any the diff does not satisfy, and any it satisfies differently than stated — even if it looks right. A criterion the plan records as amended or dropped is judged as amended; it is not a miss and needs no line.
 
 ## 4. Documentation reconciliation
 
@@ -123,7 +123,7 @@ If, and only if, this task surfaced something about *how the project works* that
 
 Route each one by scope; never leave it as a remark that dies with the session:
 
-- **Project-specific** → the user chooses where it lands, and you recommend: applied now as an edit (a `CLAUDE.md` constraint, a coding-standard rule, a doc pointer), riding along in step 10's commit, or proposed as a roadmap item for later. A line or two argues for the edit, anything larger for the roadmap — say which you'd pick and why, ask once, apply the answer. Never pick silently. Step 9's summary names whichever landed.
+- **Project-specific** → the user chooses where it lands, and you recommend: applied now as an edit (a `CLAUDE.md` constraint, a coding-standard rule, a doc pointer), riding along in step 10's commit, or proposed as a roadmap item for later. A line or two argues for the edit, anything larger for the roadmap — say which you'd pick and why, ask once, apply the answer. Never pick silently.
 - **General enough that any CDD project would want it** → offer to file an issue on the CDD repo: `gh issue create --repo drabaioli/cdd`. **Human-gated** — show the title and body, ask once, and never file without explicit approval. If `gh` is missing or unauthenticated, or the user declines, fall back to the roadmap item above and say which fallback was taken.
 
 Do **not** manufacture an improvement every run; "nothing surfaced" is the common, correct outcome. Raise it only if it would change how a future session behaves and is a pattern, not a one-off — a friction hit twice, or one that would cost the next session the same rework. At most one item per run; if two qualify, take the stronger. This step records; it never blocks the PR, and it is not a checkpoint.
@@ -138,32 +138,29 @@ git rev-list --count "HEAD..origin/$BASE_BRANCH"
 git log --oneline "HEAD..origin/$BASE_BRANCH"
 ```
 
-Report the count. If it is non-zero, say by how many commits `origin/$BASE_BRANCH` has advanced, summarize what landed, and recommend running `/cdd-merge-base` in a fresh session before opening the PR. Advisory only — it never blocks the checklist, and this session neither merges nor invokes `/cdd-merge-base` itself.
+If the count is non-zero, mark the drift ✗ in step 9's checklist. Advisory only — it never blocks the checklist, and this session neither merges nor invokes `/cdd-merge-base` itself.
 
 ## 9. Summary
 
 If this session edited any file since step 2 — the files step 10 will commit — rerun the check runner first, with step 2's capture; the checklist's check-runner line reports this run. A gate that passed in step 2 and fails now was broken by those edits: fix it when it has one clear fix and rerun, at most three rounds; otherwise mark it ✗ with the tail. With no edits since step 2, there is no rerun.
 
-Present a checklist summary:
+Print the checklist, every item, one per line, marked ✓ or ✗. Words go only on ✗, saying why; for upstream drift they are the commit count and `/cdd-merge-base`. The checklist is exempt from "Talking to the human"'s cap and from its "Silent when normal" (ADR 0050).
 
 ```
 ## Pre-PR Checklist
-- [ ] Check runner passed (<N> gates: <N> passed, <N> failed)
-- [ ] Code review: no issues / fixed (list them) / flagged (list them)
-- [ ] Handoff requirements met (or unmet/deviating criteria listed)
-- [ ] Architecture docs up to date
-- [ ] Feature docs up to date
-- [ ] CLAUDE.md up to date
-- [ ] README up to date
-- [ ] Roadmap up to date
-- [ ] New behaviour tested (or untested-with-reason recorded)
-- [ ] CI gaps surfaced: none / proposed (list them)
-- [ ] Workflow improvements: none / routed (list them)
-- [ ] Upstream drift: none (or: <N> commits behind origin/<BASE_BRANCH>, /cdd-merge-base recommended)
-- [ ] Reconciliation edits committed
+✓ Check runner passed
+✓ Code review
+✓ Handoff requirements met
+✓ Architecture docs up to date
+✓ Feature docs up to date
+✓ CLAUDE.md up to date
+✓ README up to date
+✓ Roadmap up to date
+✓ New behaviour tested, or untested with a recorded reason
+✓ No open CI gaps
+✓ No open workflow improvements
+✓ No upstream drift
 ```
-
-Mark each item as pass ✓ or needs attention ✗ with details.
 
 ## 10. Commit reconciliation edits
 
@@ -179,7 +176,7 @@ git add <files edited in steps 3–9>
 git commit -m '<message>'
 ```
 
-Follow the repo's commit conventions from CLAUDE.md (a placeholder still in angle brackets declares none; with none declared, follow the repo's recent history). Print a one-line summary of the commit (subject + files included). If nothing was reconciled, say so and skip the commit.
+Follow the repo's commit conventions from CLAUDE.md (a placeholder still in angle brackets declares none; with none declared, follow the repo's recent history). If nothing was reconciled, skip the commit.
 
 Then advance the task **state record** (advisory): run `cdd-state set checks_passed`. It skips silently if the record is absent.
 

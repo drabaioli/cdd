@@ -2,7 +2,7 @@ Install CDD into an existing project, or upgrade a project already running CDD, 
 
 Run from a CDD-repo session (it needs this repo's `template/`, `tools/bootstrap-cdd-project.sh` and git history). The mode — **install** or **upgrade** — is auto-detected from the target. CDD-repo-only: there is no copy in `template/.claude/commands/` (process doc Section 2.7).
 
-**Checkpoint discipline:** every write lands on a dedicated branch, and the PR from it is the review; no project file is overwritten silently. Routine writes are applied, then listed; a write with a clear recommendation is applied and flagged as a judgement call; the rest is asked (section 2.7; ADR 0047). Identifiers (name/dir) are settled before anything is rendered — confirmed in install mode (section 3.1); in upgrade mode recovered from the project's own files and stated, so the user can still correct them (section 4.2).
+**Checkpoint discipline:** every write lands on a dedicated branch, and the PR from it is the review; no project file is overwritten silently. Routine writes are applied, then counted in chat and listed in the commit; a write with a clear recommendation is applied and flagged as a judgement call; the rest is asked (section 2.7; ADR 0047). Identifiers (name/dir) are settled before anything is rendered — confirmed in install mode (section 3.1); in upgrade mode recovered from the project's own files and stated, so the user can still correct them (section 4.2).
 
 Target path: `$ARGUMENTS`
 
@@ -35,7 +35,7 @@ ls <target>/.claude/commands/cdd-next-step.md <target>/doc/knowledge_base/roadma
 - Either file present → **upgrade mode** (section 4). Check its baseline marker now, against section 4.1: an unusable one stops the run here, before section 2.5 creates anything.
 - Neither present → **install mode** (section 3).
 
-State the detected mode and the evidence to the user before proceeding, and let them override if the detection is wrong (e.g. a half-finished previous install).
+Name the detected mode in one line before proceeding, and let the user override it if it is wrong (e.g. a half-finished previous install).
 
 ## 2.5 Create the isolated worktree
 
@@ -81,18 +81,18 @@ Approve each binding as its own file, render it with the matching flags on the s
 
 Both modes sort every proposed write into one of three outcomes; sections 3 and 4 say which.
 
-- **Batch** — routine: write it, then list it.
+- **Batch** — routine: write it, then count it in chat and list it in the commit body and handoff.
 - **Judgement call** — not routine, but one option is clearly best: write it, and record one line, `<path>: <what was done> — <why>`. The lines go in the section 5 summary, the commit body (sections 3.4 / 4.7) and the handoff (section 2.8).
 - **Ask** — nothing is written for the item until the user answers.
 
-**Classify first, write nothing.** Sort everything before touching `$WT`. Two answers are taken before classification: the section 2.6 bindings, and a template rename with both paths present (section 4.4). Then write the batch and the judgement calls into `$WT`, any `git mv` first; list both; and ask the rest.
+**Classify first, write nothing.** Sort everything before touching `$WT`. Two answers are taken before classification: the section 2.6 bindings, and a template rename with both paths present (section 4.4). Then write the batch and the judgement calls into `$WT`, any `git mv` first; print the batch as counts per kind; and ask the rest.
 
-**The batch list** has one line per entry — the path and its kind:
+**The batch list**, for the commit body (sections 3.4 / 4.7) and the handoff (section 2.8), has one line per entry — the path and its kind:
 
 - install mode: `new`, `new (filled: <fields>)`, `settings union`, `badge`;
 - upgrade mode: `rename`, `upgrade`, `new`, `new (filled: <fields>)`, `auto-merged`, `no-op: <why>`, `badge`; for `CLAUDE.md`'s CDD sections (section 4.4), one line `sections: <heading> (<kind>), …`, each kind `upgrade`, `new` or `auto-merged`.
 
-Group the `auto-merged` entries apart from the rest. A `no-op` entry writes nothing (section 4.4) but is still listed. Put any caveat on the line under its entry (the section 3.3 `WebFetch` line, for one).
+Group the `auto-merged` entries apart from the rest. A `no-op` entry writes nothing (section 4.4) but is still listed. Put any caveat on the line under its entry (the section 3.3 `WebFetch` line, for one), and print it in chat under the counts too.
 
 **Ask one item at a time:** show the diff (or both versions), propose, write into `$WT` on a yes. Ask about exactly:
 
@@ -111,7 +111,7 @@ Two rules for items that belong together:
 - **One question, one prompt.** Items one answer would settle — the same template change landing in several files — are asked together: the question once, then each file's diff. The user may still answer them apart.
 - **A move carries its repoints.** An item that moves text lists under itself the edits elsewhere that only repoint references to the moved text (find them with `git -C "$WT" grep` on its old location, e.g. "`/cdd-pre-pr` step 2"), and they are written with it. When the move is asked, its answer covers them, and declined, they are not made; ask it before any item for those files, which then ask only about the rest.
 
-Whatever the run leaves un-upgraded — a declined question, a deleted file left deleted — is listed as **behind the template** in section 5.
+Whatever the template would have changed and the run leaves as it was — a declined question, a deleted file left deleted, a project-owned change not carried over — is listed, with its reason, as **behind the template**: in the commit body and handoff, "none" when empty, and in section 5 when not.
 
 ## 2.8 Leave the task record
 
@@ -145,7 +145,7 @@ Both modes run this after their commit (sections 3.4 / 4.7): the retrofit branch
 
   ## Notes
   - Built in one /cdd-retrofit session: there is no plan file.
-  - Behind the template: <the section 5 list, or "none">.
+  - Behind the template: <the section 2.7 list, or "none">.
   - <any "needs reconciliation" files and legacy-sweep action items>
   - The PR description lists every `Judgement call:` requirement verbatim under a `## Judgement calls` heading.
   ```
@@ -225,7 +225,7 @@ Once every file and the README badge (section 2.9) are classified, apply section
 
   ```bash
   git -C "$WT" add -A  # stage-all-ok: fresh retrofit worktree, every change in it is this run's
-  git -C "$WT" commit -m "Install CDD scaffolding" -m "<short body: files added/merged, then a 'Judgement calls:' list>"
+  git -C "$WT" commit -m "Install CDD scaffolding" -m "<short body: the batch list, what the user decided, then a 'Judgement calls:' list>"
   ```
 
   With no judgement calls, omit the list.
@@ -433,7 +433,7 @@ Then **commit on the retrofit branch**, as one call from the CDD repo root, so t
 ```bash
 CDD_SHORT="$(git rev-parse --short HEAD)"
 git -C "$WT" add -A  # stage-all-ok: fresh retrofit worktree, every change in it is this run's
-git -C "$WT" commit -m "Upgrade CDD scaffolding to $CDD_SHORT" -m "<short body: files upgraded/merged/preserved, a 'Judgement calls:' list, and the section 5 behind-the-template list>"
+git -C "$WT" commit -m "Upgrade CDD scaffolding to $CDD_SHORT" -m "<short body: the batch list, what the user decided, each preserved local customization with what it changes, a 'Judgement calls:' list, and the behind-the-template list>"
 ```
 
 With no judgement calls, omit their list.
@@ -442,30 +442,22 @@ Commit only on this dedicated branch; never onto the target's existing branches.
 
 ## 5. Summary
 
-Report, in both modes:
+Print a closing report, following "Talking to the human" in `CLAUDE.md`. It gives the worktree path (`$WT`) and, where they apply, one line each:
 
-- Mode detected, identifiers used.
-- The isolation: the worktree path (`$WT`), the branch name, and the commit hash made on it.
-- **Task record**: the handoff and state-record paths written (section 2.8), or the one-line reason none was.
-- The files, in five lists kept apart:
-  - **applied in the batch** — path and kind;
-  - **judgement calls** — each line as section 2.7 records it;
-  - **decided by the user** — path and what was done;
-  - **preserved** — each local customization kept, with one line on what it changes;
-  - **behind the template** — every file the template would have changed that this run left as it was: a declined question, a deleted file left deleted, a project-owned change not carried over. Give each one's reason.
+- every judgement call, as section 2.7 records it;
+- every file behind the template, with its reason;
+- every added file that still holds `<...>` placeholders or provisional status markers, for the user to finish;
+- each capability binding missing or declined, the environment variables a bound backend needs, and, if `~/.cdd/tools/adapters/<capability>/<backend>.sh` is missing on this machine, that the capability stops until `./tools/cdd-worktree.sh install` runs in the CDD repo;
+- tools left out of `scripts/install-deps.sh` for want of a package name;
+- each upstream candidate (section 4.6), with its destination;
+- every legacy-sweep hit (section 4.5), patched or left alone;
+- the gitignore warnings from section 1;
+- a missing task record, with its reason (section 2.8). The PR description must then carry the judgement calls by hand, as it must whenever the PR is opened by hand.
 
-  Print the last list even when it is empty ("none"); section 4.7 also copies it into the commit body.
-- **Added — needs reconciliation** (upgrade mode): any added file that still contains residual `<...>` placeholders or provisional status markers, listed by path — a category apart from clean adds, as an action item the user must finish.
-- **Legacy migration** (upgrade mode, when section 4.5's table has rows): the sweep's outcome as its own category, apart from the file lists — *swept* (what was found, including the historical hits deliberately left alone) and *patched* (files brought back into agreement, listed).
-- **README badge**: added, already present, or skipped and why (section 2.9).
-- **Install-deps script**: whether `scripts/install-deps.sh` was added, the tools its project block lists, and any left out for want of a package name.
-- **Capability bindings**: each `.cdd/<capability>` written (with its evidence), declined, or already present; each existing shim upgraded or left behind, and why; each "no adapter for this backend" line; any upgrade-mode "migrate into `.cdd/`" hunk and its outcome; for Jira, the env vars the user sets; and, if `~/.cdd/tools/adapters/<capability>/<backend>.sh` is missing on this machine, that the bound capability stops until `./tools/cdd-worktree.sh install` runs.
-- **Check runner**: whether a `list` mode was added (install mode).
-- The marker value written.
-- Upstream candidates surfaced (upgrade mode), each with its destination (port into `template/`, or propose as a new shipped adapter), with a pointer to file them as a roadmap item in the CDD repo.
-- Any gitignore warnings from step 1.
-- The next steps for the user:
-  - Review the retrofit branch (`git -C "$WT" show`), the judgement calls first.
-  - Before opening the PR, `cd "$WT"` and run `/cdd-pre-pr` from a fresh Claude session there: its reconciliation and review pass catches doc inconsistencies the retrofit introduced, and doc skeletons left with unfilled placeholders. Then open a PR from `$BRANCH`, and check that its description carries the judgement calls; paste them from this summary if no task record was written or the PR is opened by hand.
-  - Once merged, run `cdd-worktree-done` from `$WT`: it pulls the default branch in the checkout that has it, removes the worktree, deletes the merged branch and reaps the task record. It stops if no checkout of the target is on the default branch, so switch one there first.
-  - Install mode only: if the CDD helpers were never installed on this machine, or `cdd-state` is missing, run `./tools/cdd-worktree.sh install` once in the CDD repo (project-independent; nothing is added per project), and re-run it if it predates the adapter library a `.cdd/` binding runs. Then run `/cdd-next-step` in the target: its first task is the roadmap's pre-filled bootstrap phase (codebase survey, initial architecture and feature docs, `CLAUDE.md` stubs, roadmap fill). On a project without prior doc discipline that first task is a doc reconciliation that makes the docs match the code for the first time, so it may be slow and span several early PRs — expected, not a fault. Existing docs are reconciled and adopted, not overwritten; the roadmap's Phase 1 intro lists common fold-in patterns (split architecture docs → `doc/architecture/`, a `future-work.md`/TODO/backlog doc → the roadmap, an oversized `CLAUDE.md` → slim to pointers).
+End with:
+
+```
+Next: cd <$WT>, open a new session and run /cdd-pre-pr
+```
+
+Above it, one line for later: once merged, run `cdd-worktree-done` from `$WT`, with a checkout of the project on its default branch; in install mode, then `/cdd-next-step` in the project. If the helpers are missing on this machine, say to run `./tools/cdd-worktree.sh install` in the CDD repo first.

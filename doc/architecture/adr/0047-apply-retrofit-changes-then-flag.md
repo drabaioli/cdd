@@ -1,6 +1,6 @@
 # 0047: Apply retrofit changes, then flag the judgement calls
 
-**Status:** Accepted
+**Status:** Accepted; amended by [0050](0050-one-rule-for-what-commands-print.md) (routine writes are printed as counts, listed in the commit body and handoff)
 
 ## Context
 

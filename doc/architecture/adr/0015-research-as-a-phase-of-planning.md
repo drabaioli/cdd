@@ -1,6 +1,6 @@
 # 0015: Research as a phase of planning
 
-**Status:** Accepted
+**Status:** Accepted; amended by [0050](0050-one-rule-for-what-commands-print.md) (the digest no longer says that research was skipped or changed nothing)
 
 ## Context
 

@@ -32,7 +32,7 @@ Take the off-ramp rather than talk yourself past it.
 
 ## 3. Checkpoint: approve the concrete change
 
-Checkpoint 3 in its small-change form: the human approves the actual change, not a written plan. State the change in short — what it does and why — plus any doc or roadmap edit step 5 will apply. Follow the rule in `CLAUDE.md`: short, plain, only what changes the answer. If stating the change takes more than a few lines, step 2's answer was wrong.
+Checkpoint 3 in its small-change form: the human approves the actual change, not a written plan. State the change, plus any doc or roadmap edit step 5 will apply, following "Talking to the human" in `CLAUDE.md`. If stating the change takes more than a few lines, step 2's answer was wrong.
 
 Then ask for approval, and iterate until you get it. **Write nothing — inside the repo or out of it — until the answer is yes.**
 
@@ -68,10 +68,11 @@ This lane skips `plan_written`; that is expected.
 
 ## 8. Print the next command
 
-Print a short summary first, per the rule in `CLAUDE.md`: what changed and why, whether the checks passed, and anything from the handoff's `## Requirements` you could not satisfy.
+Print a closing report first, following "Talking to the human" in `CLAUDE.md`.
 
-Then print:
+Then fetch the task's base branch (`cdd-state get base_branch`, else the default branch) and print the one line that applies, the first when the base has commits this branch lacks:
 
 ```
-Next: /cdd-merge-base if the base branch has moved, otherwise /cdd-pre-pr — each in a fresh session.
+Next: open a new session and run /cdd-merge-base
+Next: open a new session and run /cdd-pre-pr
 ```

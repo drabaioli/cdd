@@ -1,6 +1,6 @@
 # 0023: Say nothing when all is normal
 
-**Status:** Accepted
+**Status:** Accepted; extended by [0050](0050-one-rule-for-what-commands-print.md) (one rule for everything commands print)
 
 Partially supersedes [0010](0010-code-host-rename-and-broken-adapter-rule.md) (decision 4: the
 prompts announce every rung) and [0011](0011-bind-adapters-through-a-machine-global-library.md)
