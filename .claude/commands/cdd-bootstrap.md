@@ -4,7 +4,7 @@ Run this from a CDD-repo session: it needs the CDD repo's `template/` and `boots
 
 This is a **guided** command: define the project with the user, write the result into its overview, `CLAUDE.md` and roadmap, then scaffold it in one bootstrap invocation. Its name, directory and location come out of the conversation (step 3).
 
-**Checkpoint discipline:** confirm the project definition (step 1), the draft roadmap (step 2), then the two identifiers and the target location (step 3), each before moving on. Render and commit nothing until all are approved. Confirm outward-facing actions (creating a GitHub repo, editing `~/.bashrc`) separately; never do them silently.
+**Checkpoint discipline:** confirm the project definition (step 1), the draft roadmap (step 2), then the two identifiers and the target location (step 3), each before moving on. Render and commit nothing until all are approved. Confirm outward-facing actions (creating a remote repo, editing `~/.bashrc`) separately; never do them silently.
 
 ## 1. Guided discovery
 
@@ -103,15 +103,25 @@ The script also writes the baseline marker `.claude/cdd-baseline`, runs `git ini
 
 Then remove the overlay: `rm -rf "$OVERLAY"`.
 
-## 6. Optional: create and push a GitHub repo
+## 6. Optional: create and push the remote repo
 
-Only if the user wants it. Confirm explicitly (name, visibility) before running:
+Only if the user wants it, on the code host chosen in step 1. Confirm explicitly (name, visibility) before running.
+
+**GitHub** (requires an authenticated `gh`):
 
 ```bash
 ( cd "<target>" && gh repo create <PROJECT_DIR> --source . --push --private )   # or --public
 ```
 
-Requires an authenticated `gh`. Skip this step if the user wants to stay local.
+**GitLab**: a push to a path that does not exist yet creates the project, always private ([GitLab docs](https://docs.gitlab.com/topics/git/project/)). `<host>` and `<group/project>` are step 1's answers. It requires git access to that host (an SSH key; use the HTTPS URL if the user prefers it) and permission to create projects in the group:
+
+```bash
+( cd "<target>" && git remote add origin git@<host>:<group/project>.git && git push -u origin main )
+```
+
+If the user wants it public, tell them to change the visibility in the project's settings afterwards.
+
+For any other code host, print that the user creates the repo there and pushes `main` themselves. Skip this step if the user wants to stay local.
 
 ## 7. Summary and next steps
 
