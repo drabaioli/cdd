@@ -88,6 +88,8 @@ Implement the change-requests and nits, applying project conventions from CLAUDE
 
 For questions, prepare the answer text. For discussion comments, prepare a brief reply.
 
+**Defects outside the task** (ADR 0025). Fix one you come across when it has one clear, small fix that needs no human decision: in its own commit, with a test where one fits, named in the closing report. Report, don't fix, one that needs a decision (a design or behaviour choice, more than one reasonable fix, or a change well beyond the task's size), with one recommendation and what happens if it is left. Such a fix needs no triage approval; it is pushed with the rest once the gates it touches pass.
+
 **Route the workflow-gaps** by scope, with the same bar as `/cdd-pre-pr` step 7: it would change how a future session behaves, and it is a pattern rather than a one-off.
 
 - **Project-specific** → goes where the approved triage says: folded into this PR as an edit in this run's commit (a `CLAUDE.md` constraint, a coding-standard rule, a doc pointer), or a roadmap item for later. A line or two argues for folding it in, anything larger for the roadmap.

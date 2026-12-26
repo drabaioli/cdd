@@ -1,6 +1,6 @@
 Run a pre-PR checklist for the current branch. Compare against the base branch to identify all changes. This is a verification session: it runs CI gates, code-reviews the diff, and reconciles documentation against the changes.
 
-This session is fresh and separate from the implementation session. Any "propose to the user" step in this command is a proposal to the user running this session.
+This session is fresh and separate from the implementation session. Any "propose to the user" step in this command is a proposal to the user running this session. Whatever you put to them, at any step, carries one recommendation and what happens if it is left (ADR 0025).
 
 **Project extension.** First, check for `.cdd/extensions/cdd-pre-pr.md`. If it exists, read it and follow it alongside this command: it adds steps under `##` headings that name, by title rather than number, the step of this command each one attaches to. It cannot remove, skip, reorder or weaken anything here — least of all a point where this command waits for the human. Where it would, follow this command and say so in one line; never resolve the conflict silently. If it names a step this command does not have, say so in one line and ask where it goes. With no file, carry on.
 
@@ -38,7 +38,7 @@ git status --porcelain
 
 Capture the list of changed files. Use it as the scope for steps 3 and 4.
 
-Also record the `git status --porcelain` output as the **entry snapshot**. The tree should be clean here. If it is already dirty, those are changes this session did not create — note them now; step 10 must not sweep them into the auto-commit.
+Also record the `git status --porcelain` output as the **entry snapshot**. The tree should be clean here. If it is already dirty, those are changes this session did not create — note them now; step 10 must not sweep them into the auto-commit unless the human says so in step 9.
 
 ## 2. Build & QA
 
@@ -69,7 +69,9 @@ Spawn the `cdd-reviewer` subagent with its brief: `$BASE_BRANCH`; the changed fi
 
 **Check each finding before acting on it**: read its lines and run any reproduction it proposes. Drop one that does not hold.
 
-Fix a clear defect yourself — one with a single obvious fix inside the branch's scope — and rerun the gates it touches; it rides in step 10's commit. Flag only what needs a judgement call: a design change, wider scope, or more than one reasonable fix. If the change establishes a convention that should become the project norm, update the coding standard accordingly.
+Fix a clear defect in the branch's own changes yourself — one with a single obvious fix — and rerun the gates it touches; it rides in step 10's shared commit. Flag only what needs a judgement call: a design change, or more than one reasonable fix. If the change establishes a convention that should become the project norm, update the coding standard accordingly.
+
+**Defects outside the task** (ADR 0025). Fix one you come across when it has one clear, small fix that needs no human decision: in its own commit, with a test where one fits, named in the closing report. Report, don't fix, one that needs a decision (a design or behaviour choice, more than one reasonable fix, or a change well beyond the task's size), with one recommendation and what happens if it is left. This holds at any step of this session; step 10 makes the commit, except when the same file also needs an edit for the branch: then commit the fix before making that edit. If the edit is already in the file, they share a commit and the closing report says so.
 
 Check the requirements criterion by criterion: name any the diff does not satisfy, and any it satisfies differently than stated — even if it looks right. A criterion the plan records as amended or dropped is judged as amended; it is not a miss and needs no line.
 
@@ -162,23 +164,22 @@ Print the checklist, every item, one per line, marked ✓ or ✗. Words go only 
 ✓ No upstream drift
 ```
 
-Below it, print one line per defect step 3 fixed (ADR 0025).
+Below it, print one line per defect this session fixed, in the branch's changes or outside the task.
+
+**Settle what is open** (ADR 0025), before step 10. Open is: every ✗ item except "Upstream drift", anything flagged in any step and not yet answered, and the entry snapshot's paths if the tree was dirty. List each with one recommendation and what happens if it is left, and ask about them together; an item the human says to leave is settled. After any fix, rerun the check runner as above and print only the checklist lines that changed. With nothing open, ask nothing. Do not go on until all are settled.
 
 ## 10. Commit reconciliation edits
 
-Commit step 3's fixes, the documentation reconciliation edits this session made in steps 3–8 (architecture/feature docs, CLAUDE.md, README, the coding standard, and the roadmap), and step 9's gate fixes. Local commit only — **no push**; pushing happens, if at all, in step 11.
+Give each fix of a defect outside the task its own commit, unless step 3 already committed it or has it share one. Everything else goes in one shared commit: the fixes to the branch's own changes, the documentation reconciliation edits this session made in steps 3–8 (architecture/feature docs, CLAUDE.md, README, the coding standard, and the roadmap), and step 9's fixes. Local commits only — **no push**; pushing happens, if at all, in step 11.
 
-First check the entry snapshot from step 1:
-
-- **If the tree was already dirty on entry**, **stop and surface** it: list those paths, state that the auto-commit is skipped, and let the user resolve it. The checklist above still stands.
-- **Otherwise**, commit only the files this session edited. Add them by path — do not `git add -A`:
+Commit only the files this session edited, and a path that was dirty on entry only as the human decided in step 9. Add them by path — do not `git add -A` — and name them on the commit too, so that nothing already staged on entry rides along:
 
 ```bash
 git add <files edited in steps 3–9>
-git commit -m '<message>'
+git commit -m '<message>' -- <files edited in steps 3–9>
 ```
 
-Follow the repo's commit conventions from CLAUDE.md (a placeholder still in angle brackets declares none; with none declared, follow the repo's recent history). If nothing was reconciled, skip the commit.
+Follow the repo's commit conventions from CLAUDE.md (a placeholder still in angle brackets declares none; with none declared, follow the repo's recent history). With nothing for the shared commit, skip it.
 
 Then advance the task **state record** (advisory): run `cdd-state set checks_passed`. It skips silently if the record is absent.
 
@@ -198,13 +199,12 @@ If the verb is undeclared, exits 3 or fails, read `cdd-state get pr`. A number �
 
 **With no open PR**, ask. If `pr-create` is not in `describe.verbs`, print `This code host's adapter cannot open PRs.` and stop this step. Otherwise ask: **"Open a PR now? Yes pushes `<branch>` to origin."** Do not pre-show the title or body, and do not print manual PR instructions. **On no**: stop; nothing is pushed. The checklist already stands on its own.
 
-**With an open PR**, push without asking, once nothing is wrong:
+**With an open PR**, push without asking:
 
-1. Every ✗ item of the checklist, a tree dirty on entry included, must be settled first; "Upstream drift" does not count. List what is wrong with a suggested fix for each and work it out with the human; an item they say to leave is settled. After any fix, rerun the check runner and commit, as in steps 9 and 10.
-2. Push. When that works, or there was nothing to push, say nothing.
-3. If `pr-edit` is not in `describe.verbs`, say in one line that this code host's adapter cannot edit PRs, so the description was left as it is, and stop this step.
+1. Push. When that works, or there was nothing to push, say nothing.
+2. If `pr-edit` is not in `describe.verbs`, say in one line that this code host's adapter cannot edit PRs, so the description was left as it is, and stop this step.
 
-**Prepare it**, in both cases. Spawn the `cdd-pr-opener` subagent with its brief: `$BASE_BRANCH`; `$CODE_HOST`; the open PR's number, or none; the handoff and plan paths; step 3's verdict on the requirements; and what step 5 says the PR summary must carry. Its definition holds the checks, the per-issue judgement and the body rules. If the spawn fails because no `cdd-pr-opener` agent exists (a project not yet upgraded), print `The PR opener (.claude/agents/cdd-pr-opener.md) is not installed; run /cdd-retrofit in this project to install it.` and stop this step; never prepare the PR yourself. `STOP: <line>` → print the line and stop this step.
+**Prepare it**, in both cases. Spawn the `cdd-pr-opener` subagent with its brief: `$BASE_BRANCH`; `$CODE_HOST`; the open PR's number, or none; the handoff and plan paths; step 3's verdict on the requirements, as settled in step 9; and what step 5 says the PR summary must carry. Its definition holds the checks, the per-issue judgement and the body rules. If the spawn fails because no `cdd-pr-opener` agent exists (a project not yet upgraded), print `The PR opener (.claude/agents/cdd-pr-opener.md) is not installed; run /cdd-retrofit in this project to install it.` and stop this step; never prepare the PR yourself. `STOP: <line>` → print the line and stop this step.
 
 **Record its partial references** without asking, where the cases below say to: `cdd-state partial-refs <ref>...`, with no refs when none is partial. If that call fails, say in one line that `cdd-worktree-done` will still close the partial issues after the merge.
 
