@@ -225,10 +225,10 @@ Once every file and the README badge (section 2.9) are classified, apply section
 
   ```bash
   git -C "$WT" add -A  # stage-all-ok: fresh retrofit worktree, every change in it is this run's
-  git -C "$WT" commit -m "Install CDD scaffolding" -m "<short body: the batch list, what the user decided, then a 'Judgement calls:' list>"
+  git -C "$WT" commit -m "Install CDD scaffolding" -m "<short body: the batch list, what the user decided, a 'Judgement calls:' list, and the behind-the-template list>"
   ```
 
-  With no judgement calls, omit the list.
+  With no judgement calls, omit their list.
 
   Commit only on this dedicated branch; never onto the target's existing branches.
 - Leave the task record (section 2.8), then report (section 5).
