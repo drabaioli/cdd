@@ -22,10 +22,13 @@
    time is safer or easier: merge resolutions, items to adopt, retrofit items, anything
    outward-facing.
 3. **Exceptions:**
-   - `/cdd-pre-pr`'s checklist prints every item, ✓ or ✗, because the user scans it for ✗.
+   - `/cdd-pre-pr`'s checklist prints every item, ✓ or ✗, because the user scans it for ✗;
+     the defects its review fixed follow, one line each (0025).
    - `/cdd-bootstrap` shows the full definition and roadmap, because that text is what is approved.
    - `/cdd-process-pr`'s triage and `/cdd-merge-base`'s conflicts are listed in full, because every
      item is a decision.
+   - `/cdd-retrofit`'s closing report lists every item in its categories, because nearly all are
+     for the user to act on and upstream candidates are recorded nowhere else.
 
 This changes three earlier decisions: an automatic merge is reported only afterwards (0004); the
 plan digest no longer says that research was skipped or changed nothing (0015); and `/cdd-retrofit`

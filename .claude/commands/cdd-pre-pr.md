@@ -162,6 +162,8 @@ Print the checklist, every item, one per line, marked ✓ or ✗. Words go only 
 ✓ No upstream drift
 ```
 
+Below it, print one line per defect step 3 fixed (ADR 0025).
+
 ## 10. Commit reconciliation edits
 
 Commit step 3's fixes, the documentation reconciliation edits this session made in steps 3–8 (architecture/feature docs, CLAUDE.md, README, the coding standard, and the roadmap), and step 9's gate fixes. Local commit only — **no push**; pushing happens, if at all, in step 11.

@@ -442,7 +442,7 @@ Commit only on this dedicated branch; never onto the target's existing branches.
 
 ## 5. Summary
 
-Print a closing report, following "Talking to the human" in `CLAUDE.md`. It gives the worktree path (`$WT`) and, where they apply, one line each:
+Print a closing report, following "Talking to the human" in `CLAUDE.md`. It gives the worktree path (`$WT`) and, where they apply, one line each, even past the cap (ADR 0050):
 
 - every judgement call, as section 2.7 records it;
 - every file behind the template, with its reason;
