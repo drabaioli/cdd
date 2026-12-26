@@ -1,6 +1,6 @@
 Run a pre-PR checklist for the current branch. Compare against the base branch to identify all changes. This is a verification session: it runs CI gates, code-reviews the diff, and reconciles documentation against the changes.
 
-This session is fresh and separate from the implementation session. Any "propose to the user" step in this command is a proposal to the user running this session.
+This session is fresh and separate from the implementation session. Any "propose to the user" step in this command is a proposal to the user running this session. Whatever you put to them, at any step, carries one recommendation and what happens if it is left (ADR 0025).
 
 **Project extension.** First, check for `.cdd/extensions/cdd-pre-pr.md`. If it exists, read it and follow it alongside this command: it adds steps under `##` headings that name, by title rather than number, the step of this command each one attaches to. It cannot remove, skip, reorder or weaken anything here — least of all a point where this command waits for the human. Where it would, follow this command and say so in one line; never resolve the conflict silently. If it names a step this command does not have, say so in one line and ask where it goes. With no file, carry on.
 
@@ -71,7 +71,7 @@ Spawn the `cdd-reviewer` subagent with its brief: `$BASE_BRANCH`; the changed fi
 
 Fix a clear defect in the branch's own changes yourself — one with a single obvious fix — and rerun the gates it touches; it rides in step 10's shared commit. Flag only what needs a judgement call: a design change, or more than one reasonable fix. If the change establishes a convention that should become the project norm, update the coding standard accordingly.
 
-**Defects outside the task** (ADR 0025). Fix one you come across when it has one clear, small fix that needs no human decision: in its own commit, with a test where one fits, named in the closing report. Report, don't fix, one that needs a decision (a design or behaviour choice, more than one reasonable fix, or a change well beyond the task's size), with one recommendation and what happens if it is left. This holds at any step of this session; step 10 makes the commit.
+**Defects outside the task** (ADR 0025). Fix one you come across when it has one clear, small fix that needs no human decision: in its own commit, with a test where one fits, named in the closing report. Report, don't fix, one that needs a decision (a design or behaviour choice, more than one reasonable fix, or a change well beyond the task's size), with one recommendation and what happens if it is left. This holds at any step of this session; step 10 makes the commit, except when the same file also needs an edit for the branch: then commit the fix before making that edit. If the edit is already in the file, they share a commit and the closing report says so.
 
 Check the requirements criterion by criterion: name any the diff does not satisfy, and any it satisfies differently than stated — even if it looks right. A criterion the plan records as amended or dropped is judged as amended; it is not a miss and needs no line.
 
@@ -170,7 +170,7 @@ Below it, print one line per defect this session fixed, in the branch's changes 
 
 ## 10. Commit reconciliation edits
 
-Give each fix of a defect outside the task its own commit. Everything else goes in one shared commit: the fixes to the branch's own changes, the documentation reconciliation edits this session made in steps 3–8 (architecture/feature docs, CLAUDE.md, README, the coding standard, and the roadmap), and step 9's fixes. Local commits only — **no push**; pushing happens, if at all, in step 11.
+Give each fix of a defect outside the task its own commit, unless step 3 already committed it or has it share one. Everything else goes in one shared commit: the fixes to the branch's own changes, the documentation reconciliation edits this session made in steps 3–8 (architecture/feature docs, CLAUDE.md, README, the coding standard, and the roadmap), and step 9's fixes. Local commits only — **no push**; pushing happens, if at all, in step 11.
 
 Commit only the files this session edited, and a path that was dirty on entry only as the human decided in step 9. Add them by path — do not `git add -A` — and name them on the commit too, so that nothing already staged on entry rides along:
 
