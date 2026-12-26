@@ -63,10 +63,11 @@ cdd-state set implementation_done
 
 ## 7. Summary
 
-Print a short summary, per the rule in `CLAUDE.md`: what was implemented, whether the checks passed, any deviation from the plan and why, and anything from the handoff's `## Requirements` you could not satisfy.
+Print a closing report, following "Talking to the human" in `CLAUDE.md`, with any deviation from the plan and why.
 
-Then print:
+Then fetch the task's base branch (`cdd-state get base_branch`, else the default branch) and print the one line that applies, the first when the base has commits this branch lacks:
 
 ```
-Next: /cdd-merge-base if the base branch has moved, otherwise /cdd-pre-pr — each in a fresh session.
+Next: open a new session and run /cdd-merge-base
+Next: open a new session and run /cdd-pre-pr
 ```

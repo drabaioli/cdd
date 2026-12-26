@@ -56,10 +56,7 @@ git log --oneline "HEAD..origin/$BASE_BRANCH" | head -50
 git log --oneline "origin/$BASE_BRANCH..HEAD" | head -50
 ```
 
-Report:
-
-- Number of commits on `origin/$BASE_BRANCH` not in this branch.
-- Number of commits on this branch not in `origin/$BASE_BRANCH`.
+Keep both counts for step 4.
 
 If there is nothing on `origin/$BASE_BRANCH` not in this branch, there is nothing to merge. Stop and report.
 
@@ -102,36 +99,14 @@ Record the outcome of this scan as an explicit count — "flagged N items" or "f
 2. Step 3's `git merge-tree` reported **zero** conflicting files.
 3. Step 3's non-conflict scan flagged **nothing**.
 
-If all three hold, print this single line and go straight to step 5:
+If all three hold, go straight to step 5, printing nothing and waiting for no reply; step 8 reports the merge afterwards.
 
-```
-Trivial merge: worktree clean, 0 conflicting files, nothing flagged to adopt — merging without asking. Verify follows in step 7.
-```
+**If any criterion fails**, present an assessment, following "Talking to the human" in `CLAUDE.md`, with:
 
-Do **not** present the assessment block below on this path and do not wait for a reply; step 8's summary reports the assessment afterwards.
-
-**If any criterion fails**, present the assessment to the user:
-
-```
-## Merge-base assessment
-
-Commits to integrate from origin/<BASE_BRANCH>: <N>
-Commits unique to this branch:                     <M>
-
-### Conflicts
-- <file>: <mechanical | logical | structural>, <one-line description>
-- <file>: ...
-
-### Non-conflict items worth attention
-- <file>: <new convention / new utility / refactored interface> — <one-line implication>
-- ...
-
-### Recommendation
-<one of:>
-  - No conflicts, but <N> items flagged to adopt; recommend proceeding, then deciding each in step 6.
-  - Mostly mechanical conflicts, recommend proceeding; manual review needed on <N> files.
-  - Logical/structural conflicts present; recommend discussing approach before merging.
-```
+- how many commits come in from `origin/$BASE_BRANCH`, and how many are only on this branch;
+- every conflicting file, with its class (mechanical, logical or structural) and what collides;
+- every item flagged to adopt, with what it means for this branch;
+- a recommendation: proceed, proceed with manual review of named files, or discuss the approach first.
 
 Then **stop and wait for explicit user approval**. Do not begin the merge.
 
@@ -191,23 +166,10 @@ Do not run it unasked, and never leave a broken tree without saying it is broken
 
 ## 8. Summary
 
-Present a final summary:
+Advance the task **state record** (advisory): run `cdd-state set merged`. It skips silently if the record is absent.
+
+Then print a closing report, following "Talking to the human" in `CLAUDE.md`. If the merge was automatic, say that it ran without asking, how many commits came in, and that nothing conflicted or was flagged to adopt. End with:
 
 ```
-## Merge-base summary
-- [ ] Merge path: automatic (trivial) | approved by user
-- [ ] Merge completed
-- [ ] Commits integrated from origin/<BASE_BRANCH>: <N>
-- [ ] Conflicts resolved: <count> (mechanical: M, logical: L, structural: S)
-- [ ] Improvements adopted: <count or "none">
-- [ ] Build passes
-- [ ] Tests pass
-
-Next: re-run /cdd-pre-pr before opening or updating the PR.
+Next: open a new session and run /cdd-pre-pr
 ```
-
-On the automatic path, also state the commit counts and that zero files conflicted and nothing was flagged to adopt, since step 4 printed no assessment.
-
-Then advance the task **state record** (advisory): run `cdd-state set merged`. It skips silently if the record is absent.
-
-Tell the user to run `/cdd-pre-pr` in a fresh session.

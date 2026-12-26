@@ -29,7 +29,7 @@ Read the source you will change — whatever the task needs inside the repo. The
 
 ## 3. Research
 
-**Depth.** Take it from the handoff's `## Research` section. If the handoff has none, choose one yourself and say which in the digest. `none` skips this step — say that in the digest too.
+**Depth.** Take it from the handoff's `## Research` section. If the handoff has none, choose one yourself. `none` skips this step.
 
 **Budget.** Every figure is a cap, not a quota. Never fan out a question one researcher can answer.
 
@@ -77,23 +77,21 @@ A significant decision goes into `## Doc and roadmap edits` as an amendment to t
 
 Discard the researchers' digests: what matters goes into `## External findings`.
 
-## 4. Confirm scope, then check against the requirements
+## 4. Settle open questions, then check against the requirements
 
-Surface any remaining open questions and confirm scope with the user before drafting the plan. Among equally good designs, draft the one that needs the least code, changing what exists where it fits.
+Before drafting, ask the user only the open questions whose answer shapes the plan; scope gets no confirmation of its own. Among equally good designs, draft the one that needs the least code, changing what exists where it fits.
 
-Then check the plan you are about to present against the handoff's `## Requirements`, criterion by criterion. If your plan does not satisfy one, or you believe a criterion is wrong, say so explicitly — do not quietly redefine done. Any deviation is a bullet in the digest below.
+Then check the plan you are about to present against the handoff's `## Requirements`, criterion by criterion. If your plan does not satisfy one, or you believe a criterion is wrong, say so explicitly — do not quietly redefine done.
 
 The handoff is immutable: a criterion the human agrees to amend or drop is **recorded in the plan file's `## Open questions resolved`**, naming the original criterion and what replaced it (`/cdd-pre-pr` reads it there).
 
 ## 5. Print the bounded digest
 
-Immediately before asking for approval, print a short summary of the plan in chat, following the rule in `CLAUDE.md` — short, plain, only what changes the answer. It is the whole of what the human approves against: the plan at high altitude, not the plan itself.
-
-What usually earns a line: the approach, roughly what it touches, the riskiest step, what research changed (which findings moved the plan, that research found nothing that changed it, or that it was skipped and why), any outside assumption the plan rests on that could not be checked, anything you investigated and rejected that the human might otherwise suggest, any existing test it changes, how it will be verified, and any deviation from the handoff's `## Requirements`. Say what applies and drop the rest. No granular detail and no exploration log — the human should be able to approve or push back without opening the plan file.
+Immediately before asking for approval, print a digest of the plan, following "Talking to the human" in `CLAUDE.md`. It is the whole of what the human approves against, not the plan file. When they apply, it also names what research changed, any outside assumption that could not be checked, and a rejected option they would likely suggest.
 
 ## 6. Checkpoint: plan approval
 
-This is checkpoint 3, the only gate in the implementation cycle. Ask the human to approve the plan or push back, and iterate until it is approved.
+This is checkpoint 3, the only gate in the implementation cycle. Ask the human to approve the plan or push back, and iterate until it is approved. On yes, go straight to steps 7 and 8 without asking again.
 
 **Write nothing — inside the repo or out of it — until the answer is yes.**
 
@@ -148,10 +146,8 @@ cdd-state set plan_written
 Print exactly:
 
 ```
-Plan written: ~/.cdd/handoffs/<repo>/<branch>.plan.md
-Next: open a fresh `claude` in this worktree and run /cdd-implement
-
-Read or edit the plan first if you want to — /cdd-implement builds from the file, not from this conversation.
+Plan: ~/.cdd/handoffs/<repo>/<branch>.plan.md
+Next: open a new session and run /cdd-implement
 ```
 
 Then **stop**. Do not implement, do not edit any file in the repo, and do not offer to continue in this context.

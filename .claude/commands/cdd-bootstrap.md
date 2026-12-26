@@ -33,7 +33,7 @@ Where the user has no firm answer, capture intent and mark the area open rather 
 
 **Off-ramp:** if discovery reveals this isn't really a project — a single self-contained artifact, finished in essentially one sitting, used as-is by future-you — apply the shared scope-triage heuristic (`doc/features/template.md`, "Deliverable or project?") and **offer to drop to `/cdd-quick-create`** instead of scaffolding the full substrate. Surface the signals; the human decides.
 
-**Checkpoint:** present a structured summary of the captured definition (the headings above, including the toolchain and the chosen tracker and code host). When a document was given, also ask whether to keep it unchanged as the project's founding document, **defaulting to no**: suggest yes only when it records reasoning the overview will not (why the project takes this shape, alternatives weighed), not when it only describes the project. Why: ADR 0043. Get explicit confirmation or corrections before writing anything.
+**Checkpoint:** show the whole captured definition (the headings above, including the toolchain and the chosen tracker and code host); "Talking to the human" in `CLAUDE.md` covers only the framing around it (ADR 0050). When a document was given, also ask whether to keep it unchanged as the project's founding document, **defaulting to no**: suggest yes only when it records reasoning the overview will not (why the project takes this shape, alternatives weighed), not when it only describes the project. Why: ADR 0043. Get explicit confirmation or corrections before writing anything.
 
 ## 2. Draft the initial roadmap
 
@@ -43,7 +43,7 @@ Do **not** include the template's pre-filled "Phase 1: CDD bootstrap" survey pha
 
 Keep the roadmap's "Annotation conventions" and "Key principles" scaffolding from the template (adapt the principles to the project, or leave a short placeholder).
 
-**Checkpoint:** show the drafted roadmap; the user approves or edits it. It is approved *now*: it goes into the initial scaffold commit (step 5), and there is no post-commit edit pass.
+**Checkpoint:** show the whole drafted roadmap, as in step 1; the user approves or edits it. It is approved *now*: it goes into the initial scaffold commit (step 5), and there is no post-commit edit pass.
 
 ## 3. Confirm the identifiers and the target location
 
@@ -117,21 +117,17 @@ Requires an authenticated `gh`. Skip this step entirely if the user wants to sta
 
 ## 7. Summary and next steps
 
-Report:
+Print a closing report, following "Talking to the human" in `CLAUDE.md`. Name what the user must act on, where it applies:
 
-- The identifiers used and the target path.
-- What was written into the scaffold commit: project overview, roadmap (real first phase, no survey phase), `CLAUDE.md`, whether an architecture overview was included, and the founding document, if kept.
-- The baseline marker value and that the "Initial CDD scaffold" commit was created.
-- The GitHub repo, if one was created (step 6).
-- The check runner `scripts/check.sh` and the gates it registers.
-- `scripts/install-deps.sh`, with the tools its project block lists and any left out for want of a package name; suggest running it once in the new project (`scripts/install-deps.sh --check` reports without installing).
-- The capability bindings written into `.cdd/` (or, per capability, the one line saying none was written and those features skip). For Jira, name `JIRA_EMAIL` and `JIRA_API_TOKEN` as the environment variables the user sets in their own shell.
-- The one-time helper install (both helpers and the adapter library), if the user hasn't already run it for an earlier CDD project (offer to run it for them — confirm first, since it edits their shell config). One install serves every CDD project. It also installs the adapter library the `.cdd/` bindings run: if `~/.cdd/tools/adapters/<capability>/<backend>.sh` is missing for a bound capability, offer the same install — until it runs, that capability stops with the install command rather than falling back.
+- Tools left out of `scripts/install-deps.sh` for want of a package name.
+- Environment variables to set in their own shell: `JIRA_EMAIL` and `JIRA_API_TOKEN` for Jira, `GITLAB_TOKEN` for GitLab.
+- A capability with no binding, whose features skip.
+- The one-time helper install, when the helpers, or `~/.cdd/tools/adapters/<capability>/<backend>.sh` for a bound capability, are missing on this machine. Offer to run it; confirm first, since it edits their shell config:
 
   ```bash
   ./tools/cdd-worktree.sh install
   ```
 
-- The next command: `cd <target>`, run `claude`, and `/cdd-next-step` — it picks up the roadmap's real first phase; there is **no** codebase-survey phase to clear first.
+End with `Next: cd <target>, run claude, then /cdd-next-step`.
 
-The bootstrap script prints its own generic "fill in CLAUDE.md / look at the pre-filled roadmap" block; your summary supersedes it.
+The bootstrap script prints its own generic "fill in CLAUDE.md / look at the pre-filled roadmap" block; your report supersedes it.

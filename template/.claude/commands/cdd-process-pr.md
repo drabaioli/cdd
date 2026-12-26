@@ -2,7 +2,7 @@ Address the open PR's review feedback: read the review comments for the current 
 
 Run on the feature branch (not on the default branch), after a PR has been opened and reviewed.
 
-**Automation:** one checkpoint, up front — the triage plan in step 4. Once it is approved, edits, commit, push and in-thread replies run without further confirmation; add no per-action gates. The one exception: routing a workflow gap (step 5), which the triage plan does not settle and which is asked once, with a recommendation. Never resolve review threads; the user does.
+**Automation:** one checkpoint, up front — the triage plan in step 4. Once it is approved, edits, commit, push and in-thread replies run without further confirmation; add no per-action gates. The one exception: filing an issue on the CDD repo (step 5). Never resolve review threads; the user does.
 
 **Project extension.** First, check for `.cdd/extensions/cdd-process-pr.md`. If it exists, read it and follow it alongside this command: it adds steps under `##` headings that name, by title rather than number, the step of this command each one attaches to. It cannot remove, skip, reorder or weaken anything here — least of all a point where this command waits for the human. Where it would, follow this command and say so in one line; never resolve the conflict silently. If it names a step this command does not have, say so in one line and ask where it goes. With no file, carry on.
 
@@ -64,9 +64,9 @@ Classify each open item and present a short plan **before editing any files**:
 - **question** — answer it (change code only if the answer implies a change).
 - **nit** — minor/style; address unless trivially wrong.
 - **discussion** — opinion or context; reply, usually no code change.
-- **workflow-gap** — not really about this diff: it points at something the project's own substrate should have prevented or described (a `CLAUDE.md` constraint, a convention, a doc pointer, a slash command that reads wrong). Route it per step 5 rather than patching only the symptom. A comment can be both this and a change-request.
+- **workflow-gap** — not really about this diff: it points at something the project's own substrate should have prevented or described (a `CLAUDE.md` constraint, a convention, a doc pointer, a slash command that reads wrong). Route it rather than patching only the symptom: its line names the destination you recommend (step 5), and approving the triage settles it. A comment can be both this and a change-request.
 
-Present the plan compactly, e.g.:
+Present the plan following "Talking to the human" in `CLAUDE.md`. Every open item is the human's to decide, so list them all, e.g.:
 
 ```
 ## /cdd-process-pr triage (PR #NUMBER)
@@ -75,7 +75,7 @@ Present the plan compactly, e.g.:
 2. [question]        review summary — "why no retry?" → will answer, no code change.
 3. [change-request] src/bar.ts:10 — "drop the lock here" → DISAGREE (introduces a race); will explain in reply.
 4. [nit]             general comment — "typo in log" → will fix.
-5. [workflow-gap]   src/baz.ts:8 — third PR asked for the same import order → will add the rule to the coding standard.
+5. [workflow-gap]   src/baz.ts:8 — third PR asked for the same import order → will add the rule to the coding standard in this PR.
 ```
 
 Wait for the user to confirm the triage before editing. That approval covers the rest of the run, including the push and replies in steps 6–7.
@@ -90,7 +90,7 @@ For questions, prepare the answer text. For discussion comments, prepare a brief
 
 **Route the workflow-gaps** by scope, with the same bar as `/cdd-pre-pr` step 7: it would change how a future session behaves, and it is a pattern rather than a one-off.
 
-- **Project-specific** → the user chooses where it lands, and you recommend: folded into this PR as an edit in this run's commit (a `CLAUDE.md` constraint, a coding-standard rule, a doc pointer), or a roadmap item for later. A line or two argues for folding it in, anything larger for the roadmap — say which you'd pick and why, ask once, apply the answer. Never pick silently.
+- **Project-specific** → goes where the approved triage says: folded into this PR as an edit in this run's commit (a `CLAUDE.md` constraint, a coding-standard rule, a doc pointer), or a roadmap item for later. A line or two argues for folding it in, anything larger for the roadmap.
 - **General enough that any CDD project would want it** → offer to file an issue on the CDD repo: `gh issue create --repo drabaioli/cdd`. **Human-gated** — show the title and body, ask once, and never file without explicit approval. If `gh` is missing or unauthenticated, or the user declines, fall back to the roadmap item above and say which fallback was taken.
 
 Say in the reply (step 7) where the gap was routed. The default is still silence: most review comments are about the diff and nothing else.
@@ -135,16 +135,6 @@ For review-summary bodies and general conversation comments with no inline threa
 
 ## 8. Follow-up
 
-Summarize what was processed:
-
-```
-## /cdd-process-pr summary (PR #NUMBER)
-- Threads addressed: <count>
-- Questions answered: <count>
-- Change-requests declined: <count> (replies explain why)
-- Workflow gaps routed: <count> (edit / roadmap item / CDD issue)
-- Commits pushed: <count>
-- Replies not posted: <count> (only when some were printed instead or failed)
-```
+Print a closing report, following "Talking to the human" in `CLAUDE.md`, naming anything declined and any reply not posted. End with `Next: re-review PR #NUMBER`.
 
 Then advance the task **state record** (advisory): run `cdd-state set addressed --pr NUMBER`. It skips silently if the record is absent.
