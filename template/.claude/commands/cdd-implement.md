@@ -1,6 +1,6 @@
 Implement the task from its approved plan file, update the docs, and commit locally: `/cdd-implement` (takes no argument).
 
-Run in a **fresh** context in the feature worktree. The plan was approved at checkpoint 3: take no approval of your own, and do not quietly decide anything the plan does not say.
+Run in a **fresh** context in the feature worktree. The plan was approved at checkpoint 3: take no approval of your own, and do not quietly decide anything about the task that the plan does not say.
 
 **Project extension.** First, check for `.cdd/extensions/cdd-implement.md`. If it exists, read it and follow it alongside this command: it adds steps under `##` headings that name, by title rather than number, the step of this command each one attaches to. It cannot remove, skip, reorder or weaken anything here — least of all a point where this command waits for the human. Where it would, follow this command and say so in one line; never resolve the conflict silently. If it names a step this command does not have, say so in one line and ask where it goes. With no file, carry on.
 
@@ -38,6 +38,8 @@ Anything smaller — a stale line number, a renamed file, a step that turns out 
 ## 3. Implement
 
 Work the plan's `## Approach` steps in order.
+
+**Defects outside the task** (ADR 0025). Fix one you come across when it has one clear, small fix that needs no human decision: in its own commit, with a test where one fits, named in the closing report. Report, don't fix, one that needs a decision (a design or behaviour choice, more than one reasonable fix, or a change well beyond the task's size), with one recommendation and what happens if it is left.
 
 ## 4. Update the docs
 

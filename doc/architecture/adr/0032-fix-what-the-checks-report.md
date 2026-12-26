@@ -1,6 +1,6 @@
 # 0032: Fix what the checks report
 
-**Status:** Accepted
+**Status:** Accepted; amended 2026-12-26 (a failure caused by a defect outside the task, #213)
 
 ## Context
 
@@ -34,8 +34,9 @@ static analysis fed back and a duplicate-block check. The contract had no row fo
    `/cdd-small-change`), re-runs that gate, then the runner whole. It fixes a failure with one
    clear fix, and leaves and reports, with output, one that needs a judgement call: silencing
    the check (a suppression, a skipped or weakened test), departing from the plan or a
-   requirement, or more than one reasonable fix. On the small-change lane a fix that would widen the approved change goes back
-   to its approval. The split is ADR 0025's, applied to tool output.
+   requirement, or more than one reasonable fix. On the small-change lane a fix that would widen
+   the approved change goes back to its approval, but a failure caused by a defect outside the
+   task follows ADR 0025 instead. The split is ADR 0025's, applied to tool output.
 4. **Three rounds per gate**, then report.
 
 ## Rejected alternatives

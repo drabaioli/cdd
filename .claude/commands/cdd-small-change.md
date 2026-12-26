@@ -38,7 +38,9 @@ Then ask for approval, and iterate until you get it. **Write nothing — inside 
 
 ## 4. Make the change
 
-Make exactly the change that was approved. If reality contradicts it — the file does not say what you said it says, the edit turns out to need a second one — go back to step 3 with the correction rather than widening the change silently.
+For the task, make exactly the change that was approved. If reality contradicts it — the file does not say what you said it says, the edit turns out to need a second one — go back to step 3 with the correction rather than widening the change silently.
+
+**Defects outside the task** (ADR 0025). Fix one you come across when it has one clear, small fix that needs no human decision: in its own commit, with a test where one fits, named in the closing report. Report, don't fix, one that needs a decision (a design or behaviour choice, more than one reasonable fix, or a change well beyond the task's size), with one recommendation and what happens if it is left. Such a fix needs no new approval: step 3 covers only the task's own change.
 
 ## 5. Update the docs
 
@@ -50,7 +52,7 @@ Rationale lives once: where the change touches a rule whose argument already has
 
 Run the check runner `CLAUDE.md` declares, whole — the same gate list CI runs, not a subset chosen for a small diff. If it declares none, run every gate command it lists under Build & test; if it lists none either, say so — nothing verified the change.
 
-When a gate fails, fix what it reports and re-run that gate, then the runner whole. Fix a failure when it has one clear fix; a fix that would widen the approved change goes back to step 3 with the correction. Leave it failing and report it when it needs a judgement call — silencing the check (a suppression, a skipped or weakened test) or more than one reasonable fix. Stop after three rounds on a gate that still fails.
+When a gate fails, fix what it reports and re-run that gate, then the runner whole. Fix a failure when it has one clear fix; a fix that would widen the approved change goes back to step 3 with the correction, but a failure caused by a defect outside the task follows step 4's rule instead. Leave it failing and report it when it needs a judgement call — silencing the check (a suppression, a skipped or weakened test) or more than one reasonable fix. Stop after three rounds on a gate that still fails.
 
 Report failures with their output, not a summary of them. A gate whose tool is missing has failed, not skipped — say which tool to install.
 
