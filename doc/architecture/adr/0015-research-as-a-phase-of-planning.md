@@ -99,8 +99,10 @@ is `cdd-researcher` — the one thing a permission rule cannot do, since rules a
 session — and stays silent otherwise, so every other fetch keeps its prompt (or its auto-mode
 review). `WebSearch` stays allowed outright: its query goes to the search provider, not to a server
 a page chose. As a second line, `Read` deny rules block the files most worth stealing — `.env`,
-`.env.*`, `*.pem` and `*.key` anywhere on disk, and the usual credential stores under `~`. They
-also block Claude's own edits to those paths, `.env.example` included.
+`.env.local`, `.env.*.local`, `.env.development`, `.env.production`, `.env.staging`, `.env.test`,
+`*.pem` and `*.key` anywhere on disk, and the usual credential stores under `~`. They also block
+Claude's own edits to those paths. `.env.example` stays usable, and so does any `.env.*` name not
+listed.
 
 ## Alternatives considered
 
