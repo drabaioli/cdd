@@ -50,6 +50,8 @@ FINDINGS:
 - <file>:<line> — correctness | requirement | standard | writing-changes — <defect> — scenario: <scenario> — fix: <fix> — repro: <command, or none>
 REQUIREMENTS:
 - <n>: met | unmet — <why> | deviates — <how> | amended — <what replaced it>
+REFUSED:
+- <command> — <the guard's reason>
 ```
 
-`fix:` names the one fix, or `judgement:` and the options when there is more than one. With no findings, `FINDINGS: none`; with no requirements in the brief, `REQUIREMENTS: none given`.
+`fix:` names the one fix, or `judgement:` and the options when there is more than one. With no findings, `FINDINGS: none`; with no requirements in the brief, `REQUIREMENTS: none given`. `REFUSED:` has one line per shell call the guard refused, even if another command then did the job; with none, leave the section out.

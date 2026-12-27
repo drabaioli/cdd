@@ -122,6 +122,7 @@ Only if this task surfaced something about *how the project works* that no artif
 - The handoff was materially wrong or incomplete: the diff contains work it did not scope, or a constraint it missed cost rework.
 - Step 4 had to update a doc that no pointer in `doc/index.md` or `CLAUDE.md` would have led you to.
 - A slash command's own instructions were ambiguous or wrong for this task and had to be worked around.
+- The guard refused a subagent's shell call: a `REFUSED:` line from step 3's reviewer, or from step 11's PR opener, which step 11 checks.
 
 Route each one by scope; never leave it as a passing remark:
 
@@ -164,7 +165,7 @@ Print the checklist, every item, one per line, marked ✓ or ✗. Words go only 
 ✓ No upstream drift
 ```
 
-Below it, print one line per defect this session fixed, in the branch's changes or outside the task.
+Below it, print one line per defect this session fixed, in the branch's changes or outside the task, and one per call in the reviewer's `REFUSED:` section, if any, with the command and the reason. A refused call does not untick "Code review" and is not open below.
 
 **Settle what is open** (ADR 0025), before step 10. Open is: every ✗ item except "Upstream drift", anything flagged in any step and not yet answered, and the entry snapshot's paths if the tree was dirty. List each with one recommendation and what happens if it is left, and ask about them together; an item the human says to leave is settled. After any fix, rerun the check runner as above and print only the checklist lines that changed. With nothing open, ask nothing. Do not go on until all are settled.
 
@@ -204,7 +205,7 @@ If the verb is undeclared, exits 3 or fails, read `cdd-state get pr`. A number �
 1. Push. When that works, or there was nothing to push, say nothing.
 2. If `pr-edit` is not in `describe.verbs`, say in one line that this code host's adapter cannot edit PRs, so the description was left as it is, and stop this step.
 
-**Prepare it**, in both cases. Spawn the `cdd-pr-opener` subagent with its brief: `$BASE_BRANCH`; `$CODE_HOST`; the open PR's number, or none; the handoff and plan paths; step 3's verdict on the requirements, as settled in step 9; and what step 5 says the PR summary must carry. Its definition holds the checks, the per-issue judgement and the body rules. If the spawn fails because no `cdd-pr-opener` agent exists, print `The PR opener (.claude/agents/cdd-pr-opener.md) is not installed; run /cdd-retrofit in this project to install it.` and stop this step; never prepare the PR yourself. `STOP: <line>` → print the line and stop this step.
+**Prepare it**, in both cases. Spawn the `cdd-pr-opener` subagent with its brief: `$BASE_BRANCH`; `$CODE_HOST`; the open PR's number, or none; the handoff and plan paths; step 3's verdict on the requirements, as settled in step 9; and what step 5 says the PR summary must carry. Its definition holds the checks, the per-issue judgement and the body rules. If the spawn fails because no `cdd-pr-opener` agent exists, print `The PR opener (.claude/agents/cdd-pr-opener.md) is not installed; run /cdd-retrofit in this project to install it.` and stop this step; never prepare the PR yourself. First print the calls in its `REFUSED:` section, if any, with the command and the reason. `STOP: <line>` → print the line and stop this step.
 
 **Record its partial references** without asking, where the cases below say to: `cdd-state partial-refs <ref>...`, with no refs when none is partial. If that call fails, say in one line that `cdd-worktree-done` will still close the partial issues after the merge.
 
@@ -221,5 +222,7 @@ If the verb is undeclared, exits 3 or fails, read `cdd-state get pr`. A number �
 4. Push.
 5. Run `"$CODE_HOST" pr-create --title '<title>' --body '<body>'`, single-quoted as for `pr-edit` above, adding `--base "$BASE_BRANCH"` unless `BASE:` is `default`, and print the returned `.url`; the new PR's number is its `.ref`. On any failure, say in one line that the PR was not opened, quoting the adapter's error line (a missing authentication shows here), and never retry another way.
 6. Advance the task **state record**: `cdd-state set pr_open --pr NN` with the new PR's number.
+
+**Refused calls.** If the opener returned any, run step 7's check on them last, however this step ended, unless step 7 already raised an item. An edit the user chooses there reruns the check runner as in step 9, gets its own commit, and is pushed only if the PR is open.
 
 **Close lines.** The body carries one close line per reference the task was sourced from, except one this PR does only part of. The opener reads the references (`cdd-state get issue_refs`) and phrases each line through the tracker's `issue-close-token`; its definition holds the rules.

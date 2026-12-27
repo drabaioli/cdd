@@ -300,6 +300,8 @@ Claude Code subagent definitions the project ships beside its commands. CDD ship
 - **`cdd-pr-opener`**, which `/cdd-pre-pr` spawns to prepare the PR, or the correction to an open one's description (§3.6), from a clean context: its checks, the per-issue judgement, the title and body. A hook CDD ships keeps its shell to read-only commands, so it cannot push, write the state record or open the PR (ADR 0038).
 - **`cdd-reviewer`**, which `/cdd-pre-pr` spawns for its code review (§3.6): briefed with the requirements but not the plan's reasoning, it reads the diff and returns findings only. The same hook holds its shell to the diff, a search and base versions of files, never commit messages (ADR 0039).
 
+Both report every call the hook refused them, which `/cdd-pre-pr` shows the human and counts as friction for its workflow improvement check (§3.6).
+
 The researcher is **web-only by its tool allowlist**: search and fetch, nothing else; no file reads, no edit, no shell, no subagents of its own. The allowlist, not a permission mode, is the enforcement, so a definition always names its tools: one that names none inherits every tool its parent has (ADR 0015).
 
 **Only the researcher fetches without asking.** A session that holds private data and reads untrusted pages could be steered into carrying that data out in a URL (ADR 0015). The researcher reads no files and its brief carries no secrets, so the shipped settings approve its fetches and no one else's, which keep their prompt. A plan session never needs one: it hands re-checking a source to a researcher too. The shipped settings also deny reading the commonest secret files, as a second line.
