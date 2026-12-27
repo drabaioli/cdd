@@ -1,19 +1,18 @@
 #!/usr/bin/env bash
 # CDD's subagent shell guard: a Claude Code PreToolUse hook on Bash (wired in .claude/settings.json).
-# It holds the shell of two read-only subagents to the commands each needs: cdd-pr-opener, so
-# text it reads (issue bodies, commits) cannot make it push, write the state record or open the
-# PR; and cdd-reviewer, to the branch's diff and base-version files, never commit messages.
+# It holds two read-only subagents to the commands each needs: cdd-pr-opener, so text it reads
+# (issue bodies, commits) cannot make it push, write the state record or open the PR; and
+# cdd-reviewer, to the branch's diff and base-version files, never commit messages.
 # Why: https://github.com/drabaioli/cdd/blob/main/doc/architecture/adr/0038-push-and-prepare-the-pr-in-a-guarded-subagent.md
 # and https://github.com/drabaioli/cdd/blob/main/doc/architecture/adr/0039-review-the-pre-pr-diff-in-a-read-only-subagent.md.
 #
 # This file belongs to CDD and changes with it (/cdd-retrofit carries those changes over);
 # do not edit it locally.
 #
-# Input: the hook's JSON on stdin (agent_type, tool_input.command). Any other agent, and the
-# main session, get no output and exit 0. For a guarded agent it prints "allow" for one command
-# from that agent's list below and "deny" for anything else, including any command that chains,
-# redirects or substitutes. Needs jq (a CDD required tool); without it a guarded agent's call is
-# denied, never allowed.
+# Input: the hook's JSON on stdin. Any other agent, and the main session, get no output and
+# exit 0. A guarded agent gets "allow" for one command from its list below and "deny" for
+# anything else, including any command that chains, redirects or substitutes. Without jq (a CDD
+# required tool) its call is denied.
 set -euo pipefail
 
 input="$(cat)"
@@ -27,8 +26,8 @@ fi
 
 agent="$(jq -r '.agent_type // empty' <<<"$input")"
 cmd="$(jq -r '.tool_input.command // empty' <<<"$input")"
-# The command as git receives its words: the shell drops quotes and backslashes first, so an
-# option check matches this (over-refusing a pattern that only looks like an option).
+# The shell drops quotes and backslashes before git sees the words, so option checks match
+# this. It over-refuses a pattern that only looks like an option.
 bare="${cmd//[\"\'\\]/}"
 
 decide() {

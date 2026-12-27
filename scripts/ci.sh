@@ -122,21 +122,18 @@ GATES=(
   "runner||the check runner's own contract"
 )
 
-# The lint scope, one path per line. Globs, so it stays self-including: a newly
-# added script is covered without editing this file.
+# The lint scope, one path per line. Globs, so a newly added script is covered.
 lint_targets() {
   printf '%s\n' tools/*.sh tools/adapters/*/*.sh scripts/*.sh template/scripts/*.sh demo/*.sh .claude/hooks/*.sh template/.claude/hooks/*.sh
 }
 
 # --- Gates -------------------------------------------------------------------
-# Each gate is a function returning non-zero on failure. They may assume $TMP
-# exists and that git is hermetic (see set_up_scratch).
+# Each gate returns non-zero on failure and may assume $TMP exists and git is hermetic
+# (see set_up_scratch).
 
 gate_syntax() {
-  # One invocation per file, deliberately: `bash -n a.sh b.sh` parses only a.sh
-  # and passes the rest as positional parameters, so a multi-file invocation
-  # silently checks just the first name. The pre-runner CI did exactly that
-  # (`bash -n scripts/*.sh`) and was checking one file per line.
+  # One invocation per file: `bash -n a.sh b.sh` parses only a.sh and takes the rest as
+  # positional parameters.
   local f status=0
   while IFS= read -r f; do
     bash -n "$f" || status=1
@@ -145,14 +142,13 @@ gate_syntax() {
 }
 
 gate_shellcheck() {
-  # Unlike `bash -n`, this one does take a file list.
+  # Unlike `bash -n`, this takes a file list.
   local -a files
   mapfile -t files < <(lint_targets)
   shellcheck "${files[@]}"
 }
 
 gate_portability() {
-  # Same scope as shellcheck, by construction: the checker scans what it is handed.
   local -a files
   mapfile -t files < <(lint_targets)
   ./scripts/portability-check.sh "${files[@]}"
@@ -242,9 +238,8 @@ gate_state_list() {
   ./scripts/state-list-assert.sh
 }
 
-# Every shipped adapter of every capability, found by glob so a new one is covered
-# without editing this file; the checker reads the capability from the path. Not
-# fail-fast within the gate either: each adapter is checked and reported.
+# Every shipped adapter, found by glob so a new one is covered; the checker reads the
+# capability from the path. Not fail-fast: each adapter is checked and reported.
 gate_adapter_conformance() {
   local adapter n=0 rc=0
   for adapter in tools/adapters/*/*.sh; do
@@ -253,8 +248,8 @@ gate_adapter_conformance() {
     ./scripts/adapter-conformance-check.sh "$adapter" || rc=1
   done
   [[ $n -gt 0 ]] || { echo "FAIL: no tools/adapters/*/*.sh adapter found"; return 1; }
-  # The checker is backend-neutral; the shipped code-host adapters' answer shapes are
-  # checked against canned backend responses by a script of their own.
+  # The checker is backend-neutral, so the code-host adapters' answer shapes have a script
+  # of their own, run against canned backend responses.
   ./scripts/adapter-answers-assert.sh || rc=1
   return "$rc"
 }
@@ -283,19 +278,13 @@ gate_adapter_bindings() {
   ./scripts/adapter-bindings-assert.sh
 }
 
-# The three gates that bootstrap a real tree (both of these plus demo-seed) run with a
-# throwaway HOME: a non-staged bootstrap writes the per-repo marker
-# ~/.cdd/handoffs/<repo>/repo.json, and the runner must not leave markers for its own
-# temp projects behind in the caller's home. The --stage gates write no marker.
+# The gates that bootstrap a real tree run with a throwaway HOME: a non-staged bootstrap
+# writes a per-repo marker (~/.cdd/handoffs/<repo>/repo.json) that must not land in the
+# caller's home.
 
-# Assert that a non-staged bootstrap wrote the per-repo marker for $repo under the
-# throwaway $home, pointing at $want. The bootstrap's writer is advisory end-to-end
-# (it sources tools/cdd-state.sh and warns rather than failing), so without this the
-# sourcing seam has no test: a rename fails the gate under `set -e`, but a silent
-# no-op would pass. The bootstrap script requires jq (it refuses without it), and the
-# gates that run it declare `needs jq` — except snapshot-render, whose single `needs`
-# slot holds tar; there the bootstrap's own refusal names jq. So a missing marker here
-# is a real failure.
+# Assert that a non-staged bootstrap wrote the per-repo marker for $repo under the throwaway
+# $home, pointing at $want. The bootstrap only warns when that write fails, so without this a
+# silent no-op would pass.
 assert_repo_marker() {
   local home="$1" repo="$2" want="$3"
   local marker="$home/.cdd/handoffs/$repo/repo.json" got_ver got_name got_path
@@ -306,8 +295,7 @@ assert_repo_marker() {
   [[ "$got_ver|$got_name" == "1|$repo" ]] || {
     echo "FAIL: $marker {schema_version, name} = '$got_ver|$got_name', expected '1|$repo'" >&2
     return 1; }
-  # Compare physical paths: git can hand back a symlink-resolved path while $TMP still
-  # names the symlink, so a plain string compare would fail spuriously on such a host.
+  # Compare physical paths: git can return a symlink-resolved path while $TMP names the symlink.
   [[ -d "$got_path" && "$(cd "$got_path" && pwd -P)" == "$(cd "$want" && pwd -P)" ]] || {
     echo "FAIL: $marker .path = '$got_path', expected '$want'" >&2
     return 1; }
@@ -344,8 +332,8 @@ gate_stage_render() {
 
 gate_snapshot_render() {
   mkdir -p "$TMP/snapshot" || return 1
-  # The working tree, like every other render gate: a HEAD snapshot would test the committed
-  # template against the uncommitted whitelist, failing /cdd-pre-pr's rerun before its commit.
+  # The working tree, not HEAD: a HEAD snapshot would test the committed template against the
+  # uncommitted whitelist, failing /cdd-pre-pr's rerun before its commit.
   tar -cf - template | tar -xf - -C "$TMP/snapshot" || return 1
   ./tools/bootstrap-cdd-project.sh --stage \
     --name "Snapshot Test" \
@@ -372,8 +360,8 @@ gate_demo_seed() {
 }
 
 gate_runner() {
-  # ci-runner-assert.sh invokes this script (for `list` and a single gate), so it
-  # must not re-enter this gate. It sets CDD_CI_SELFTEST to mark the nested run.
+  # ci-runner-assert.sh invokes this script, so it must not re-enter this gate; it sets
+  # CDD_CI_SELFTEST to mark the nested run.
   if [[ -n "${CDD_CI_SELFTEST:-}" ]]; then
     echo "skipping the runner gate inside the runner's own self-test"
     return 0
@@ -384,13 +372,9 @@ gate_runner() {
 # --- Runner ------------------------------------------------------------------
 
 usage() {
-  # The header block only: skip the shebang, stop at the first non-comment line.
-  # A bare `grep '^#'` would also print every section comment further down as if
-  # it were help text.
-  #
-  # Read via the repo-relative path, not $BASH_SOURCE: we have already cd'd to
-  # $REPO_ROOT, so a relative invocation path (../cdd/scripts/ci.sh) would no
-  # longer resolve from here.
+  # The header block only: a bare `grep '^#'` would also print the section comments below.
+  # Read by repo-relative path: after the cd to $REPO_ROOT, a relative $BASH_SOURCE no longer
+  # resolves.
   sed -n '2,/^[^#]/{ /^[^#]/q; s/^# \{0,1\}//; p; }' scripts/ci.sh
 }
 
@@ -435,8 +419,8 @@ set_up_scratch() {
     trap 'rm -rf "$TMP"' EXIT
   fi
 
-  # Hermetic git: the bootstrap gates commit, and must neither depend on nor be
-  # perturbed by the caller's identity, signing, or default-branch settings.
+  # Hermetic git: the bootstrap gates commit, whatever the caller's identity, signing or
+  # default-branch settings.
   export GIT_CONFIG_SYSTEM=/dev/null
   export GIT_CONFIG_GLOBAL="$TMP/gitconfig"
   cat > "$GIT_CONFIG_GLOBAL" <<'EOF'
@@ -451,10 +435,9 @@ set_up_scratch() {
 	gpgsign = false
 EOF
 
-  # A stub `claude` ahead of everything on PATH, unconditionally: install and the
-  # bootstrap script refuse without a `claude` on PATH (process doc §2.18), but no gate
-  # may ever run the real CLI — the same hermeticity as the git config above. Gates that
-  # assert on a launch put their own logging stub in front of this one.
+  # A stub `claude` first on PATH: install and the bootstrap script refuse without one
+  # (process doc §2.18), and no gate may run the real CLI. Gates that assert on a launch put
+  # their own logging stub in front.
   mkdir -p "$TMP/stub-bin"
   printf '#!/usr/bin/env bash\nexit 0\n' > "$TMP/stub-bin/claude"
   chmod +x "$TMP/stub-bin/claude"
@@ -498,11 +481,8 @@ run_gates() {  # run_gates <slug>...
 
     group_begin "$slug" "$desc"
     started="$SECONDS"
-    # Tee each gate to its own log as well as to the terminal. Live output alone is not
-    # enough: a gate that fails once and then passes leaves nothing behind to read, and
-    # a caller who piped this run through `tail` has already discarded the only copy —
-    # which is exactly how one intermittent failure here had to be reverse-engineered
-    # from a duration. PIPESTATUS[0] keeps the gate's own status; tee's is irrelevant.
+    # Tee to a per-gate log: live output alone is lost when a caller pipes the run through
+    # `tail` (doc/architecture/overview.md). PIPESTATUS[0] is the gate's own status.
     log="$TMP/gate-$slug.log"
     "$(fn_for_slug "$slug")" 2>&1 | tee "$log"
     status=${PIPESTATUS[0]}
@@ -533,9 +513,8 @@ run_gates() {  # run_gates <slug>...
   fi
   echo "$line"
 
-  # Repeat each failure's tail after the summary, so a failed run is legible without
-  # scrolling back past every passing gate — and so a caller that keeps only the last
-  # lines of this run still keeps the evidence. Set CDD_CI_TMPDIR to retain the full logs.
+  # Repeat each failure's tail after the summary, so a caller that keeps only the last lines
+  # still has the evidence.
   if [[ ${#failed_logs[@]} -gt 0 ]]; then
     for slug in "${failed_logs[@]}"; do
       echo

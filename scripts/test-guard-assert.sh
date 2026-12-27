@@ -1,17 +1,9 @@
 #!/usr/bin/env bash
-# The shipped test-guard hook (.claude/hooks/cdd-test-guard.sh; the drift gate holds this
-# repo's copy equal to the template's): an edit to an existing test the approved plan does not
-# name asks the human; everything else passes silently (why: ADR 0033). Against a throwaway
-# repo and HOME, it asserts:
-#   - an existing test asks, naming the path: matched by a directory pattern, by a
-#     basename pattern at depth, and through NotebookEdit's notebook_path
-#   - a new test file passes, also in a directory not created yet
-#   - an existing non-test file, and a path outside the repo, pass
-#   - a test the plan's `## File map` names passes, alone or as a `file:line` pointer; one
-#     named only under another section still asks
-#   - a contract carrying only the placeholder pattern, and no contract, pass
-#   - with jq, or git, missing from PATH, any edit asks, naming the tool (why: ADR 0041)
-# "Pass" means no output and exit 0; "ask" means exit 0 and permissionDecision "ask".
+# The shipped test-guard hook (.claude/hooks/cdd-test-guard.sh; the drift gate holds this repo's
+# copy equal to the template's): an edit to an existing test the approved plan does not name asks
+# the human (ADR 0033), as does any edit with jq or git missing (ADR 0041); everything else
+# passes silently. "Pass" means no output and exit 0; "ask" means exit 0 and permissionDecision
+# "ask".
 #
 # Usage: scripts/test-guard-assert.sh   (provisions and tears down its own temp tree)
 
@@ -25,7 +17,7 @@ HOOK="$REPO_ROOT/.claude/hooks/cdd-test-guard.sh"
 command -v jq >/dev/null 2>&1 || { echo "FAIL: jq is required and not installed" >&2; exit 1; }
 [[ -f "$HOOK" ]] || { echo "FAIL: hook not found: $HOOK" >&2; exit 1; }
 
-# Physical path: on macOS mktemp hands out /var/..., a symlink to /private/var/....
+# Physical path: macOS's mktemp hands out a symlinked /var/....
 WORK="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$WORK"' EXIT
 

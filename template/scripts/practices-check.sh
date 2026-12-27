@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
-# Every Enforced row of the engineering-practices contract names a gate the project's
-# check runner registers (CDD process doc, section 2.12). The check runner registers this
-# script as a gate of its own.
+# Every Enforced row of the engineering-practices contract names a gate the project's check
+# runner registers (CDD process doc, section 2.12).
 #
-# This file belongs to CDD and changes with it (/cdd-retrofit carries those changes over);
-# do not edit it locally.
+# This file belongs to CDD; do not edit it locally (/cdd-retrofit carries changes over).
 #
 # A section runs from a `## ` heading to the next. Its status is the heading text after the
 # first ` — `; a heading with none ("How this list grows") is not a practice row. The rules:
@@ -16,11 +14,10 @@
 #   (d) a status still a `<…>` placeholder is a finding of its own; its section is
 #       otherwise not checked.
 # A `Gates:` line is `Gates:` or `- Gates:` at the start of a line. A gate may back several
-# rows; nothing requires every gate to back one.
+# rows, or none.
 #
-# The scan proves itself before every run: a fixture contract and a fixture registry go
-# through the real scan path and must be reported on exactly the expected lines, so a
-# rotted pattern cannot report "clean".
+# The scan proves itself before every run (self_check), so a rotted pattern cannot report
+# "clean".
 #
 # Usage: scripts/practices-check.sh <check runner command> [<arg>...]
 #   Runs `<check runner command> list` from the repository root to learn the gate names.
@@ -39,8 +36,7 @@ cd "$REPO_ROOT"
 CONTRACT=doc/knowledge_base/engineering-practices.md
 
 # scan <contract> <registry-file>: print "<file>:<line>: <finding>" per finding, then a last
-# line "enforced <n>". The single place the rules are applied, so the self-check below
-# exercises the same path the real run does.
+# line "enforced <n>". The self-check below goes through it too.
 scan() {
   LC_ALL=C awk -v file="$1" '
     NR == FNR { registered[$0] = 1; next }

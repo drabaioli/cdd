@@ -1,52 +1,22 @@
 #!/usr/bin/env bash
-# Smoke for the cdd-state record -> cdd-worktree launch seam: everything
-# /cdd-next-step records on a task (its base branch, its lane) and everything
-# cdd-worktree does with that record when it cuts the branch and picks the first
-# prompt. One expensive fixture, so every reader of the record is asserted here.
-#
-# Against a local bare `origin` with a default (`main`) and a `develop` branch,
-# it sources both helpers (tools/cdd-state.sh, tools/cdd-worktree.sh) in an
-# isolated $HOME and asserts:
-#   - `cdd-state seed <branch> --base <b>` records base_branch on the record
-#   - `cdd-state seed <branch>` (no --base) records base_branch: null
-#   - `cdd-state get base_branch` reads the value back, and prints nothing for a
-#     null field or an absent record (advisory)
-#   - `cdd-worktree <branch>` cuts the new branch from the recorded base
-#     (develop), and falls back to the default branch when none was recorded —
-#     with a stubbed `claude` guarding that the launch happens but nothing real runs
-#   - `cdd-worktree` runs from a main worktree sitting on a non-default branch
-#     (gitflow develop): the guard is "not a linked worktree", not "on the
-#     default branch", so this must be admitted
+# Smoke for the cdd-state record -> cdd-worktree launch seam: everything /cdd-next-step
+# records on a task (its base branch, its lane) and everything cdd-worktree does with that
+# record when it cuts the branch and picks the first prompt. One expensive fixture (a local
+# bare `origin` with `main` and `develop`, an isolated $HOME), so every reader of the record
+# is asserted here. Covers:
+#   - the recorded base branch, and the default-branch fallback
+#   - the main-worktree guard, from a non-default branch (gitflow)
 #   - `cdd-worktree`'s FIRST PROMPT is chosen by a capability probe, not a version:
 #     a worktree carrying .claude/commands/cdd-plan.md is launched on /cdd-plan as an
 #     ordinary session (NOT in plan mode — the checkpoint is /cdd-plan's own approval
 #     ask); one without it gets the pre-split prose prompt, in plan mode as before,
 #     naming the handoff (that case is TRANSITIONAL(#181))
-#   - the helper feature handshake (ADR 0044): a project whose .claude/cdd-helper-needs
-#     names a feature the helper lacks gets exactly one stderr line naming `update` and
-#     still launches (--no-launch stdout unchanged); a helper listing more, equal
-#     lists, and no file print nothing; every name the template ships is one the
-#     helper lists
-#   - the small-change lane's routing marker: `cdd-state lane <branch> small` records
-#     it (and `standard` records null), `cdd-worktree` launches /cdd-small-change only
-#     when the marker AND the command file are both present, and every miss — no
-#     marker, no command file, an older cdd-state that rejects `lane` outright —
-#     degrades to /cdd-plan with the seeded record (base branch included) intact
-#   - a missing `claude` stops `cdd-worktree` with exit 4, naming it, before any branch
-#     or worktree is created (process doc §2.18), but a call with no branch still gets
-#     the usage line and exit 1
-#   - launch control: with no flag the launch goes to a shell-function `claude` when
-#     one shadows the binary (cdd-dash relies on it); the launched command, default or
-#     `--launch`, does not see CLAUDE_CODE_CHILD_SESSION while the caller keeps it;
-#     `--no-launch` launches nothing,
-#     needs no claude, leaves the shell in the worktree and ends stdout with
-#     `worktree: <abs path>` / `next: <command>`; `--launch <cmd>` runs <cmd> with
-#     exactly claude's arguments; a missing launcher stops with exit 4 before any
-#     branch or worktree, and a flag misuse with exit 2
+#   - the helper feature handshake (ADR 0044)
+#   - the small-change lane's routing marker, and every miss degrading to /cdd-plan
+#   - a missing `claude` stopping before any branch or worktree (process doc §2.18)
+#   - launch control: --no-launch, --launch, and a `claude` shadowed by a shell function
 #
-# Usage: scripts/worktree-launch-assert.sh
-# Takes no arguments; provisions and tears down its own temp tree. Requires jq (a
-# required tool: cdd-state stops without it).
+# Usage: scripts/worktree-launch-assert.sh   (provisions and tears down its own temp tree)
 
 set -euo pipefail
 
@@ -60,8 +30,7 @@ pass() { echo "ok: $*"; }
 [[ -f "$HELPER_WT" ]] || fail "helper not found: $HELPER_WT"
 [[ -f "$HELPER_STATE" ]] || fail "helper not found: $HELPER_STATE"
 
-# jq is required: without it the helpers stop, leaving nothing to test. A missing tool is
-# a failure, never a skip (scripts/ci.sh).
+# A missing tool is a failure, never a skip (scripts/ci.sh).
 command -v jq >/dev/null 2>&1 || fail "jq is required and not installed"
 
 # The caller may itself run inside Claude Code; only the checks that set it see it.
@@ -87,7 +56,7 @@ DEFAULT_BRANCH="main"
 BASE_BRANCH="develop"
 HOME_DIR="$WORK/home"
 
-# Stub `claude` on PATH: cdd-worktree launches it last; it must run but do nothing.
+# Stub `claude` on PATH: the launch must happen but run nothing real.
 mkdir -p "$WORK/bin"
 export CLAUDE_STUB_LOG="$WORK/claude.log"
 cat > "$WORK/bin/claude" <<'EOF'
@@ -97,9 +66,8 @@ exit 0
 EOF
 chmod +x "$WORK/bin/claude"
 
-# Stub `cdd-state` on PATH as an older helper (case 9d): it knows no subcommand used
-# here, so it prints usage and fails. run_state below sources the real helper, whose
-# function shadows it.
+# Stub `cdd-state` on PATH as an older helper (case 9d): it knows no subcommand used here.
+# run_state below sources the real helper, whose function shadows it.
 cat > "$WORK/bin/cdd-state" <<'EOF'
 #!/usr/bin/env bash
 echo "usage: cdd-state {seed|set|get|install}" >&2
@@ -107,8 +75,8 @@ exit 2
 EOF
 chmod +x "$WORK/bin/cdd-state"
 
-# 1. Bare origin with a default branch and a develop branch cut from it. Each
-#    branch carries a distinct file so we can tell which one a worktree was cut from.
+# 1. Bare origin with a default branch and a develop branch cut from it. Each carries a
+#    distinct file, to tell which one a worktree was cut from.
 git init --bare -q "$WORK/origin.git"
 git clone -q "$WORK/origin.git" "$WORK/seed" 2>/dev/null  # empty-repo warning is expected
 (
@@ -124,13 +92,12 @@ git clone -q "$WORK/origin.git" "$WORK/seed" 2>/dev/null  # empty-repo warning i
   git push -q -u origin "$BASE_BRANCH"
 )
 
-# The main worktree: a fresh clone (its git-dir == git-common-dir, so cdd-worktree's
-# guard treats it as the main worktree). It checks out the default branch only.
+# The main worktree: a fresh clone, on the default branch only.
 git clone -q "$WORK/origin.git" "$WORK/machine"
 REPO_NAME="$(basename "$WORK/machine")"
 DIR="$HOME_DIR/.cdd/handoffs/$REPO_NAME"
 
-# Run cdd-state in the main worktree with the isolated HOME. $1.. = the command.
+# Run cdd-state in the main worktree with the isolated HOME.
 run_state() {
   (
     cd "$WORK/machine"
@@ -153,9 +120,8 @@ run_state seed feat_default >/dev/null 2>&1 || fail "seed without --base failed"
   || fail "seed without --base should record base_branch: null"
 pass "seed without --base records base_branch: null"
 
-# 3. cdd-state get reads the value (from the cwd-derived, current-branch record);
-#    empty for null / absent record. Use a dedicated branch so it doesn't collide
-#    with the cdd-worktree names below.
+# 3. cdd-state get reads the current branch's record. A dedicated branch, so it doesn't
+#    collide with the cdd-worktree names below.
 run_state seed feat_get --base "$BASE_BRANCH" >/dev/null 2>&1 || fail "seed feat_get failed"
 (cd "$WORK/machine" && git switch -q -c feat_get)
 got="$(run_state get base_branch)"
@@ -168,8 +134,8 @@ got_none="$(run_state get base_branch)"
 [[ -z "$got_none" ]] || fail "get on the default branch (no record) should print nothing, got '$got_none'"
 pass "cdd-state get prints nothing when the field/record is absent"
 
-# 4. cdd-worktree cuts the new branch from the recorded base (develop).
-#    A handoff must exist beside the state record; the dir already exists from seed.
+# 4. cdd-worktree cuts the new branch from the recorded base. A handoff must exist beside
+#    the state record.
 printf '# Task: feat_dev\n\nbody\n' > "$DIR/feat_dev.md"
 printf '# Task: feat_default\n\nbody\n' > "$DIR/feat_default.md"
 
@@ -193,7 +159,7 @@ WT_DEV="$WORK/${REPO_NAME}-feat_dev"
 [[ -s "$CLAUDE_STUB_LOG" ]] || fail "cdd-worktree must launch claude"
 pass "cdd-worktree cuts the new branch from the recorded base (develop)"
 
-# 5. No recorded base → falls back to the default branch (main).
+# 5. No recorded base: falls back to the default branch.
 : > "$CLAUDE_STUB_LOG"
 run_worktree feat_default >/dev/null 2>&1 || fail "cdd-worktree feat_default failed"
 WT_DEF="$WORK/${REPO_NAME}-feat_default"
@@ -212,10 +178,8 @@ grep -qF -- "--permission-mode plan" "$CLAUDE_STUB_LOG" \
 pass "cdd-worktree falls back to the default branch when no base was recorded"
 pass "first prompt: a non-retrofitted project gets the pre-split prose prompt"
 
-# 6. Guard: cdd-worktree runs from the main worktree even when it sits on a
-#    non-default branch (gitflow develop). The guard is "not a linked worktree"
-#    (git-dir == git-common-dir), not "on the default branch", so this is
-#    admitted — the branch-name guard it replaced would have rejected it here.
+# 6. The guard is "not a linked worktree" (git-dir == git-common-dir), not "on the default
+#    branch", so a main worktree on gitflow's develop is admitted.
 (cd "$WORK/machine" && git switch -q -c "$BASE_BRANCH" "origin/$BASE_BRANCH")
 run_state seed feat_gitflow --base "$BASE_BRANCH" >/dev/null 2>&1 || fail "seed feat_gitflow failed"
 printf '# Task: feat_gitflow\n\nbody\n' > "$DIR/feat_gitflow.md"
@@ -228,11 +192,10 @@ WT_GF="$WORK/${REPO_NAME}-feat_gitflow"
   || fail "cdd-worktree must launch claude from a non-default main worktree"
 pass "cdd-worktree runs from a main worktree on a non-default branch (gitflow guard)"
 
-# 7. First-prompt probe, retrofitted project: with .claude/commands/cdd-plan.md
-#    committed on the base branch, the new worktree carries it and the helper must
-#    launch Claude on /cdd-plan — as an ordinary session, not in plan mode: the
-#    checkpoint is /cdd-plan's own approval ask. The probe reads the worktree it
-#    just created — no marker, no recorded version.
+# 7. First-prompt probe, retrofitted project: with .claude/commands/cdd-plan.md on the base
+#    branch, the new worktree carries it and Claude is launched on /cdd-plan, not in plan
+#    mode: the checkpoint is /cdd-plan's own approval ask. The probe reads the worktree
+#    itself: no marker, no recorded version.
 (
   cd "$WORK/machine"
   mkdir -p .claude/commands
@@ -259,9 +222,8 @@ grep -qF -- "--permission-mode plan" "$CLAUDE_STUB_LOG"   && fail "the plan sess
 grep -qF "helper features" <<<"$err"   && fail "a project with no .claude/cdd-helper-needs must get no handshake line. stderr: $err"
 pass "first prompt: a retrofitted project is launched on /cdd-plan; no needs file, no handshake line"
 
-# 8. The helper feature handshake (ADR 0044): the project names the helper features
-#    its commands need in .claude/cdd-helper-needs; cdd-worktree compares them with the
-#    ones it lists. Each case commits a needs file on develop, then cuts a task from it.
+# 8. The helper feature handshake (ADR 0044). Each case commits a needs file on develop, then
+#    cuts a task from it.
 # set_needs <content>: commit .claude/cdd-helper-needs with <content> on develop.
 set_needs() {
   (
@@ -275,8 +237,8 @@ set_needs() {
 HELPER_FEATURES="$(bash -c 'source "$1"; cdd-worktree-features' _ "$HELPER_WT")"
 [[ -n "$HELPER_FEATURES" ]] || fail "cdd-worktree-features listed nothing"
 
-# 8a. Helper older than the project: it needs a feature the helper lacks. Exactly one
-#     stderr line, naming the missing feature and the update command; the launch goes on.
+# 8a. Helper older than the project: exactly one stderr line, naming the missing feature and
+#     the update command; the launch goes on.
 set_needs $'# a comment\nplan-split\nzz-future-feature\n'
 run_state seed feat_skew --base "$BASE_BRANCH" >/dev/null 2>&1 || fail "seed feat_skew failed"
 printf '# Task: feat_skew\n\nbody\n' > "$DIR/feat_skew.md"
@@ -293,7 +255,7 @@ grep -qF "plan-split" <<<"$line" \
   && fail "the handshake line must name only the missing features. stderr: $err"
 pass "handshake: a helper older than the project prints one line naming update, launch proceeds"
 
-# 8b. Same, with --no-launch: the line goes to stderr, stdout keeps its two fixed lines.
+# 8b. Same, with --no-launch: stdout keeps its two fixed lines.
 run_state seed feat_skew_nl --base "$BASE_BRANCH" >/dev/null 2>&1 || fail "seed feat_skew_nl failed"
 printf '# Task: feat_skew_nl\n\nbody\n' > "$DIR/feat_skew_nl.md"
 sk_out="$(run_worktree feat_skew_nl --no-launch 2>/dev/null)" || fail "cdd-worktree feat_skew_nl --no-launch failed"
@@ -302,8 +264,7 @@ grep -qF "helper features" <<<"$sk_out" && fail "the handshake line must go to s
   || fail "--no-launch stdout must still end with the worktree and next lines; got: $sk_out"
 pass "handshake: --no-launch stdout is unchanged by the line"
 
-# 8c. Helper newer than the project: the project needs nothing the helper lacks (the
-#     file names no feature), while the helper lists more. Silent.
+# 8c. Helper newer than the project: it lists more than the project needs. Silent.
 set_needs $'# no features needed yet\n'
 launch_err() {  # launch_err <branch>: seed, launch, print stderr, assert /cdd-plan.
   run_state seed "$1" --base "$BASE_BRANCH" >/dev/null 2>&1 || fail "seed $1 failed"
@@ -316,15 +277,14 @@ err="$(launch_err feat_needs_newer)"
 grep -qF "helper features" <<<"$err" && fail "a helper listing more than the project needs must be silent. stderr: $err"
 pass "handshake: a helper newer than the project is silent"
 
-# 8d. Equal: the file lists exactly the helper's names. Silent. Left on develop, so the
-#     later cases also run against a matching needs file.
+# 8d. Equal lists. Silent. Left on develop, so the later cases also run against a matching
+#     needs file.
 set_needs "$HELPER_FEATURES"$'\n'
 err="$(launch_err feat_needs_equal)"
 grep -qF "helper features" <<<"$err" && fail "matching lists must be silent. stderr: $err"
 pass "handshake: matching lists are silent"
 
-# 8e. Every feature the template's needs file names is one the helper lists: a template
-#     that relies on a name no helper has would warn on every machine.
+# 8e. A template that needs a name no helper lists would warn on every machine.
 while IFS= read -r name; do
   [[ -z "$name" || "$name" == \#* ]] && continue
   grep -qxF -- "$name" <<<"$HELPER_FEATURES" \
@@ -332,11 +292,9 @@ while IFS= read -r name; do
 done < "$REPO_ROOT/template/.claude/cdd-helper-needs"
 pass "handshake: every feature the template needs is one the helper lists"
 
-# 9. The small-change lane's routing marker: recorded by cdd-state, read by
-#    cdd-worktree to pick the launch prompt — the same record-then-launch seam as the
-#    base branch and the first-prompt probe above, so it rides the same fixture. It
-#    routes only when the marker AND the command file are both present; every miss
-#    degrades to /cdd-plan, so a lost marker can never skip a gate.
+# 9. The small-change lane's routing marker, on the same record-then-launch seam. It routes
+#    only when the marker AND the command file are both present; every miss degrades to
+#    /cdd-plan, so a lost marker can never skip a gate.
 
 # prep_task <branch> [<lane>]: seed a task on develop with a handoff (and a lane when
 # given), and empty the launch log.
@@ -348,8 +306,8 @@ prep_task() {
   : > "$CLAUDE_STUB_LOG"
 }
 
-# Seed a task (marking its lane when $3 is given), launch it, and assert which first
-# prompt claude got. The routing cases below differ only in those three values.
+# launch_task <branch> <expected prompt> [<lane>]: seed a task, launch it, and assert which
+# first prompt claude got.
 launch_task() {
   local branch="$1" expect="$2" lane="${3:-}"
   prep_task "$branch" "$lane"
@@ -358,8 +316,8 @@ launch_task() {
     || fail "$branch: expected a launch on $expect alone. Log: $(cat "$CLAUDE_STUB_LOG")"
 }
 
-# 9a. The record: `small` writes the marker and nothing else, `standard` writes null
-#     (absent and standard are the same state), an unknown value is rejected outright.
+# 9a. The record: `small` writes the marker and nothing else, `standard` writes null (absent
+#     and standard are the same state), an unknown value is rejected.
 run_state seed feat_rec --base "$BASE_BRANCH" >/dev/null 2>&1 || fail "seed feat_rec failed"
 run_state lane feat_rec small >/dev/null 2>&1 || fail "cdd-state lane feat_rec small failed"
 [[ "$(jq -r '.lane' "$DIR/feat_rec.state.json")" == "small" ]] || fail "lane did not record small"
@@ -370,14 +328,13 @@ run_state lane feat_rec standard >/dev/null 2>&1 || fail "cdd-state lane ... sta
 run_state lane feat_rec bogus >/dev/null 2>&1 && fail "lane must reject a value outside {small, standard}"
 pass "cdd-state lane records small / clears to null / rejects anything else"
 
-# 9b. Marker but no command file — cdd-small-change.md is not on develop yet, so the
-#     project cannot run the lane and the helper must stay on /cdd-plan.
+# 9b. Marker but no command file: cdd-small-change.md is not on develop yet, so the project
+#     cannot run the lane.
 launch_task feat_lane /cdd-plan small
 pass "lane routing: the marker alone does not route — the command file must exist too"
 
-# 9c. Ship the command file, then both halves of the AND: marker + file routes, and
-#     the same project without a marker is untouched (9b's mirror). The lane's session
-#     is an ordinary one — its checkpoint is /cdd-small-change's own approval ask.
+# 9c. Ship the command file: marker + file routes, no marker does not. The lane's session is
+#     an ordinary one: its checkpoint is /cdd-small-change's own approval ask.
 (
   cd "$WORK/machine"
   printf 'Make a small, pre-stated change.\n' > .claude/commands/cdd-small-change.md
@@ -393,10 +350,9 @@ pass "lane routing: marker + command file launches /cdd-small-change, not in pla
 launch_task feat_nolane /cdd-plan
 pass "lane routing: no marker is the standard lane, exactly as before"
 
-# 9d. Skew: a cdd-state predating the lane rejects `lane` as an unknown subcommand —
-#     the reason it is a subcommand and not a `seed` flag. The failure must stay
-#     isolated to that one call, leaving a record 9b has already shown routes to
-#     /cdd-plan. The PATH stub is that older helper (it fails everything).
+# 9d. Skew: a cdd-state predating the lane rejects `lane` as an unknown subcommand, which is
+#     why it is a subcommand and not a `seed` flag: the failure stays isolated to that one
+#     call and leaves a record 9b has shown routes to /cdd-plan. The PATH stub is that helper.
 run_state seed feat_oldstate --base "$BASE_BRANCH" >/dev/null 2>&1 || fail "seed feat_oldstate failed"
 (
   # shellcheck disable=SC2030,SC2031  # per-subshell HOME/PATH isolation is intended
@@ -410,11 +366,9 @@ run_state seed feat_oldstate --base "$BASE_BRANCH" >/dev/null 2>&1 || fail "seed
   || fail "a rejected lane call must not have written a marker"
 pass "lane routing: an older cdd-state rejects only the lane call, keeping the record"
 
-# 10. A missing `claude` is caught before the worktree exists: cdd-worktree checks its
-#     required tools first, so the human is not left with a branch and a worktree that
-#     nothing launched into. The PATH holds exactly the tools the helper needs up to that
-#     check (symlinks to the host's) and no claude — neither this script's stub nor the
-#     runner's, nor a real one on the host.
+# 10. A missing `claude` is caught before any branch or worktree exists. The PATH holds
+#     exactly the tools the helper needs up to that check, and no claude: not this script's
+#     stub, the runner's, nor the host's.
 NOCLAUDE_BIN="$WORK/noclaude-bin"
 mkdir -p "$NOCLAUDE_BIN"
 ln -sf "$BASH" "$NOCLAUDE_BIN/bash"
@@ -436,8 +390,8 @@ git -C "$WORK/machine" rev-parse --verify -q refs/heads/feat_noclaude >/dev/null
   && fail "cdd-worktree with no claude cut the branch"
 pass "a missing claude stops cdd-worktree (exit 4, naming it) before any branch or worktree"
 
-# 10b. A usage error never depends on installed tools: with no branch, the same
-#      claude-less PATH still gets the usage line and exit 1.
+# 10b. A usage error never depends on installed tools: with no branch, the same claude-less
+#      PATH still gets the usage line and exit 1.
 nc_rc=0
 # shellcheck disable=SC2016  # $1 is a `bash -c` positional parameter
 nc_out="$(cd "$WORK/machine" && env -i HOME="$HOME_DIR" PATH="$NOCLAUDE_BIN" \
@@ -447,12 +401,10 @@ nc_out="$(cd "$WORK/machine" && env -i HOME="$HOME_DIR" PATH="$NOCLAUDE_BIN" \
   || fail "cdd-worktree with no branch and no claude must print usage and exit 1 (exit $nc_rc); got: $nc_out"
 pass "a usage error comes before the tool check"
 
-# 11. Launch control (--no-launch, --launch). All on the retrofitted develop, where the
-#     default first prompt is /cdd-plan.
+# 11. Launch control, on the retrofitted develop, where the default prompt is /cdd-plan.
 
 # 11a. The default launch must stay shadowable: cdd-dash's remote mode wraps claude in a
-#      shell function, so the function, not the PATH stub, has to get the launch. It runs
-#      without CLAUDE_CODE_CHILD_SESSION, which the caller keeps.
+#      shell function. It runs without CLAUDE_CODE_CHILD_SESSION, which the caller keeps.
 prep_task feat_shadow
 (
   cd "$WORK/machine"
@@ -469,8 +421,8 @@ prep_task feat_shadow
   || fail "the default launch must reach a shell-function claude without CLAUDE_CODE_CHILD_SESSION, and the caller keep it. Log: $(cat "$CLAUDE_STUB_LOG")"
 pass "launch control: the default launch reaches a shell function shadowing claude, without CLAUDE_CODE_CHILD_SESSION"
 
-# 11b. --no-launch: nothing launched, the shell is left in the worktree, and stdout ends
-#      with the two fixed lines.
+# 11b. --no-launch: launches nothing, leaves the shell in the worktree, and ends stdout with
+#      the two fixed lines.
 prep_task feat_nolaunch
 WT_NL="$WORK/${REPO_NAME}-feat_nolaunch"
 nl_out="$(run_worktree feat_nolaunch --no-launch 2>/dev/null; echo "rc:$?")"
@@ -491,7 +443,7 @@ nl_pwd="$(
   || fail "--no-launch must leave the shell in the worktree; pwd was '$nl_pwd'"
 pass "launch control: --no-launch launches nothing, cds in and prints worktree/next"
 
-# 11c. --no-launch needs no claude: the same claude-less PATH as test 10 succeeds.
+# 11c. --no-launch needs no claude: same PATH as test 10.
 prep_task feat_noclaude_nl
 nc_rc=0
 # shellcheck disable=SC2016  # $1 is a `bash -c` positional parameter
@@ -503,8 +455,8 @@ nc_out="$(cd "$WORK/machine" && env -i HOME="$HOME_DIR" PATH="$NOCLAUDE_BIN" \
   || fail "--no-launch with no claude must create the worktree (exit $nc_rc); got: $nc_out"
 pass "launch control: --no-launch needs no claude"
 
-# 11d. --launch <cmd> gets exactly the arguments claude would have: here a small-lane
-#      task, so /cdd-small-change, after the command's own words.
+# 11d. --launch <cmd> gets exactly the arguments claude would have, after its own words: here
+#      a small-lane task, so /cdd-small-change.
 cat > "$WORK/bin/mylaunch" <<'EOF'
 #!/usr/bin/env bash
 echo "mylaunch $*${CLAUDE_CODE_CHILD_SESSION:+ child=$CLAUDE_CODE_CHILD_SESSION}" >> "$CLAUDE_STUB_LOG"
@@ -517,7 +469,7 @@ CLAUDE_CODE_CHILD_SESSION=1 run_worktree feat_custom --launch "mylaunch --flag x
   || fail "--launch must run the command with claude's arguments, no claude and no CLAUDE_CODE_CHILD_SESSION. Log: $(cat "$CLAUDE_STUB_LOG")"
 pass "launch control: --launch <cmd> runs <cmd> with claude's arguments, without CLAUDE_CODE_CHILD_SESSION"
 
-# 11e. A launcher that is not there stops before anything is created.
+# 11e. A missing launcher stops before anything is created.
 prep_task feat_nosuch
 ns_rc=0
 ns_out="$(run_worktree feat_nosuch --launch nosuchcmd 2>&1)" || ns_rc=$?
@@ -528,7 +480,7 @@ git -C "$WORK/machine" rev-parse --verify -q refs/heads/feat_nosuch >/dev/null \
   && fail "--launch nosuchcmd cut the branch"
 pass "launch control: a missing launcher stops (exit 4) before any branch or worktree"
 
-# 11f. Flag misuse: both flags, or --launch with no command, exit 2 and create nothing.
+# 11f. Flag misuse exits 2 and creates nothing.
 for args in "--no-launch --launch mylaunch" "--launch"; do
   bad_rc=0
   # shellcheck disable=SC2086  # $args is word-split on purpose

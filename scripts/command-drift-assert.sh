@@ -1,39 +1,25 @@
 #!/usr/bin/env bash
 # Contract checks for scripts/command-drift-check.sh, the drift gate.
 #
-# Same reasoning as scripts/prompt-seam-assert.sh, applied to the other render-then-diff
-# guard: asserting that the drift checker passes on a good tree proves nothing, because a
-# checker whose diff silently stopped covering a file also passes, and reports "clean"
-# forever. The only useful question is whether it still *fails* on a bad tree.
+# A checker whose diff silently stopped covering a file reports "clean" forever, so this
+# mutation-tests it (doc/architecture/overview.md): break one thing at a time in a throwaway
+# copy of the working tree and require the checker to fail, naming what it caught. Each of the
+# checker's six checks gets at least one mutation:
+#   1. Command-set diff: a repo command, agent definition or hook diverges from its template
+#      counterpart.
+#   2. Command-set membership: a command or an agent definition exists on only one side.
+#   3. Settings JSON validity: both settings files gain the same syntax error, so they still
+#      match each other and only the jq parse can catch it.
+#   4. Settings diff: .claude/settings.json diverges from the rendered template.
+#   5. Schema blocks: the process doc's handoff and plan-file schema blocks each lose a
+#      heading, or have a placeholder line reworded.
+#   6. Template slug leak: the template hardcodes this repo's handoff directory (handoffs/cdd).
 #
-# So this script mutation-tests it: break one thing at a time in a throwaway copy of the
-# tree and require the checker to notice, naming what it noticed. Each of the checker's
-# six checks gets at least one mutation:
-#   1. Command-set diff        — a repo command copy diverges from its template counterpart;
-#      likewise a repo agent definition (.claude/agents/) and a repo hook (.claude/hooks/).
-#   2. Command-set membership  — a command exists on only one side; likewise an agent
-#      definition.
-#   3. Settings JSON validity  — both settings files gain the same syntax error, so they
-#      still match each other and only the jq parse can catch it.
-#   4. Settings diff           — .claude/settings.json diverges from the rendered template.
-#   5. Schema-block contracts  — the process doc's handoff and plan-file schema blocks
-#      each lose a heading, or have a placeholder line reworded, that the command file
-#      still carries.
-#   6. Template slug leak      — the template hardcodes this repo's handoff directory
-#      (handoffs/cdd), which the render with dir "cdd" cannot tell from the placeholder.
+# Three controls must PASS: an unmutated copy (else every "detection" could be a checker that
+# fails on everything), a whitelisted one-sided command, and a whitelisted settings.json
+# divergence.
 #
-# Plus three controls, which are what make the mutations mean anything:
-#   - An unmutated copy must PASS. Without this, every mutation could be "detected" by a
-#     checker that is simply broken and fails on everything.
-#   - A whitelisted one-sided command must PASS, pinning the documented escape hatch.
-#   - A whitelisted settings.json divergence must PASS, pinning the same hatch, by whole
-#     file, for settings.json.
-#
-# Check 3 needs jq, and a missing tool is a failure, never a skip (scripts/ci.sh): the
-# gate requires jq up front rather than dropping that one mutation.
-#
-# The copy is of the working tree, not HEAD, so this gate tests the checker as it is right
-# now rather than as it was last committed. The real tree is never mutated.
+# Requires jq; a missing jq fails, never skips. The real tree is never mutated.
 #
 # Usage: scripts/command-drift-assert.sh   (no arguments; no side effects outside $TMPDIR)
 
@@ -57,17 +43,14 @@ WHITELIST="scripts/command-drift-whitelist.txt"
 PROCESS_DOC="doc/knowledge_base/claude-driven-development.md"
 SETTINGS=".claude/settings.json"
 TPL_SETTINGS="template/.claude/settings.json"
-# A command the template ships, so it exists on both sides of every comparison below.
+# Files the template ships too, so they exist on both sides of every comparison below.
 SHARED_CMD="cdd-plan.md"
-# Likewise an agent definition the template ships.
 SHARED_AGENT="cdd-researcher.md"
-# Likewise a hook the template ships.
 SHARED_HOOK="cdd-test-guard.sh"
 
 # --- The throwaway tree -------------------------------------------------------
-# Everything but .git, which in a worktree is a *file* pointing elsewhere — copying it
-# would hand the sandbox a dangling gitdir. The checker renders the template through the
-# bootstrap script rather than reading git, so the sandbox needs no repo of its own.
+# Everything but .git, which in a worktree is a *file*: copying it would hand the sandbox a
+# dangling gitdir. The checker does not read git, so the sandbox needs no repo.
 mkdir -p "$MASTER"
 find . -mindepth 1 -maxdepth 1 ! -name .git -exec cp -a {} "$MASTER/" \; \
   || fail "could not copy the working tree into the sandbox"
@@ -77,8 +60,8 @@ fresh_sandbox() {
   cp -a "$MASTER" "$SANDBOX" || fail "could not refresh the sandbox"
 }
 
-# Runs the *sandbox's* checker (it derives its own repo root from $BASH_SOURCE, so it
-# reads the mutated tree, not this one). Output lands in $OUT, status in $STATUS.
+# Runs the *sandbox's* checker, which derives its repo root from its own path and so reads the
+# mutated tree. Output lands in $OUT, status in $STATUS.
 run_drift_check() {
   OUT="$("$SANDBOX/$CHECKER" 2>&1)"
   STATUS=$?
@@ -100,17 +83,15 @@ expect_fail() {  # expect_fail <label> <needle>
   pass "$1"
 }
 
-# Rewrite a sandbox file through an awk program. Not `sed -i`: the in-place flag differs
-# between GNU and BSD sed, and this runs on contributors' hosts too.
+# Rewrite a sandbox file through an awk program; `sed -i` differs between GNU and BSD.
 sandbox_awk() {  # sandbox_awk <awk program> <repo-relative path>
   local prog="$1" path="$SANDBOX/$2"
   awk "$prog" "$path" > "$path.new" || fail "could not rewrite $2 in the sandbox"
   mv "$path.new" "$path" || fail "could not replace $2 in the sandbox"
 }
 
-# Insert a line immediately after the settings file's `"allow": [` line. Both copies take
-# the identical edit where a mutation needs them to stay in agreement. The inserted text
-# carries quotes of its own, so it rides an awk variable rather than the program text.
+# Insert a line after the settings file's `"allow": [` line. The text carries quotes of its
+# own, so it rides an awk variable.
 insert_after_allow() {  # insert_after_allow <line> <repo-relative path>
   local line="$1" path="$SANDBOX/$2"
   awk -v ins="$line" '{ print } /"allow": \[/ && !done { print ins; done = 1 }' "$path" \
@@ -123,8 +104,8 @@ drop_schema_heading() {  # drop_schema_heading <block marker> <repo-relative pat
   sandbox_awk "/^$1/ { in_schema = 1 } in_schema && /^## / && !dropped { dropped = 1; next } { print }" "$2"
 }
 
-# Reword the first non-heading, non-blank line after the block's first `## ` heading:
-# a placeholder edit that leaves every heading intact.
+# Reword the first non-heading, non-blank line after the block's first `## ` heading,
+# leaving every heading intact.
 reword_schema_line() {  # reword_schema_line <block marker> <repo-relative path>
   sandbox_awk "/^$1/ { in_schema = 1 } in_schema && /^## / { seen = 1; print; next } in_schema && seen && !done && NF { print \"<assert-only reworded placeholder>\"; done = 1; next } { print }" "$2"
 }
@@ -170,8 +151,8 @@ printf 'cdd-probe.md\n' >> "$SANDBOX/$WHITELIST"
 expect_pass "control: a whitelisted one-sided command passes"
 
 # --- Check 6: this repo's handoff slug hardcoded in the template ---------------
-# Only the template copy changes, and it renders back to what the repo copy says, so the
-# settings diff stays clean and the slug scan is the only thing that can fail.
+# The template copy renders back to what the repo copy says, so the settings diff stays clean
+# and only the slug scan can fail.
 fresh_sandbox
 sandbox_awk '!done && sub(/handoffs\/<PROJECT_DIR>/, "handoffs/cdd") { done = 1 } { print }' \
   "$TPL_SETTINGS"
@@ -191,8 +172,8 @@ printf '%s\n' "$SETTINGS" >> "$SANDBOX/$WHITELIST"
 expect_pass "control: a whitelisted settings.json divergence passes"
 
 # --- Check 3: settings JSON validity -------------------------------------------
-# The same syntax error in both copies, so they still render identical and the diff above
-# stays green: only the jq parse can catch this one, which is the point of the mutation.
+# The same syntax error in both copies, so the diff stays green and only the jq parse can
+# catch it.
 fresh_sandbox
 insert_after_allow ',' "$SETTINGS"
 insert_after_allow ',' "$TPL_SETTINGS"
@@ -200,8 +181,8 @@ expect_fail "check 3 catches a syntax error present in both settings copies" \
   "is not valid JSON"
 
 # --- Check 5: schema-block contracts -------------------------------------------
-# Mutating the *process doc* rather than the command file, so the command-set diff stays
-# clean and the schema check is the only thing that can fire.
+# Mutate the process doc, not the command file, so the command-set diff stays clean and only
+# the schema check can fire.
 fresh_sandbox
 drop_schema_heading '# Task:' "$PROCESS_DOC"
 expect_fail "check 5 catches a dropped handoff schema heading" \

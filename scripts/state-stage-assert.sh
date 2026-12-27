@@ -1,18 +1,10 @@
 #!/usr/bin/env bash
-# Regression guard for the PR floor on the task stage (process doc §2.13, ADR 0017).
+# Regression guard for the PR floor on the task stage (process doc §2.13, ADR 0017): once the
+# record has a PR, `cdd-state set` must never drop `.stage` below `pr_open`. A lower write is
+# HELD: the stage stays put, but the session entry, the "stays" line and the ref sync still
+# happen. With no PR there is no floor. Assert behaviour, never the helper's filter.
 #
-# Once the state record has a PR, `cdd-state set` must never drop `.stage` below
-# `pr_open`: a lower write is HELD (the stage stays put), still appends the session entry
-# with the requested stage, prints one "stays" line, and still syncs the task ref. With no
-# PR there is no floor, so the meaningful pre-PR regressions (`merged` after
-# `checks_passed`, a re-plan to `plan_written`) keep writing.
-#
-# Assertions are against behaviour (the record's fields, the printed line, the ref), never
-# against the helper's filter.
-#
-# Usage: scripts/state-stage-assert.sh
-# Takes no arguments; it provisions and tears down its own temp tree. Requires jq (cdd-state
-# stops without it); a missing jq is a failure, never a skip.
+# Usage: scripts/state-stage-assert.sh   (provisions and tears down its own temp tree)
 
 set -euo pipefail
 
@@ -33,8 +25,7 @@ trap 'rm -rf "$WORK"' EXIT
 
 # Isolate from the caller's git identity / signing config; keep runs deterministic.
 export GIT_CONFIG_SYSTEM=/dev/null
-# The sync to refs/cdd/<branch> is opt-in (ADR 0022); this gate asserts the push,
-# so its throwaway global config turns it on (the --global form).
+# The sync to refs/cdd/<branch> is opt-in (ADR 0022); this gate asserts the push, so turn it on.
 export GIT_CONFIG_GLOBAL="$WORK/gitconfig"
 cat > "$GIT_CONFIG_GLOBAL" <<'GITCONFIG'
 [user]
@@ -72,8 +63,8 @@ git -C "$CLONE" switch -q "$FEATURE"
 DIR="$HOME_DIR/.cdd/handoffs/$(basename "$CLONE")"
 FILE="$DIR/$FEATURE.state.json"
 
-# Run `cdd-state <args>` inside the clone with the throwaway HOME, as session <sid>.
-# Distinct ids per call: the helper dedups only a repeat of the LAST entry's id.
+# Run `cdd-state <args>` inside the clone with the throwaway HOME, as session <sid>. Distinct ids
+# per call: the helper dedups only a repeat of the LAST entry's id.
 run_as() {
   local sid="$1"; shift
   (
@@ -87,8 +78,7 @@ run_as() {
   )
 }
 
-# Rewrite the record's stage and pr by hand (pr is raw JSON: a number or null), to put
-# it in a state the commands reach by other paths.
+# Rewrite the record's stage and pr by hand (pr is raw JSON: a number or null).
 put_record() {
   local stage="$1" pr="$2" tmp
   tmp="$(mktemp "$FILE.XXXXXX")"
@@ -115,7 +105,7 @@ run_as P2 set addressed >/dev/null 2>&1 || fail "set addressed failed"
 [[ "$(stage_of)/$(pr_of)" == "addressed/42" ]] \
   || fail "setup: expected addressed/42, got $(stage_of)/$(pr_of)"
 
-# a. checks_passed on a record with a PR is held, the session is still recorded.
+# a. checks_passed on a record with a PR is held; the session is still recorded.
 out="$(run_as S1 set checks_passed 2>/dev/null)" || fail "set checks_passed exited non-zero"
 [[ "$(stage_of)" == "addressed" ]] || fail "a: checks_passed lowered the stage to $(stage_of)"
 [[ "$(pr_of)" == "42" ]] || fail "a: pr changed to $(pr_of)"

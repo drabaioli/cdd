@@ -1,33 +1,22 @@
 #!/usr/bin/env bash
-# Host-tool portability sweep: flag shell constructs whose behaviour depends on which
-# sed, grep or awk the host happens to ship (issue #107).
-#
-# The gate scripts and the shipped tools/ run on hosts with different tool families:
-# GNU sed/grep with gawk on the GitHub Ubuntu runner, mawk on a Debian/Ubuntu desktop,
-# BSD sed/grep with BWK awk on macOS. A construct one family accepts and another reads
-# differently passes on one host and fails — or silently does nothing — on the next.
-# #106 was one: a backslash in an `awk -v` value, kept literal by mawk and stripped by
-# gawk. Each rule below bans one such construct:
-#   - sed-in-place:     `sed -i` — BSD sed takes the next argument as a backup suffix.
-#   - awk-v-backslash:  a backslash in a literal `awk -v` value — gawk and mawk
-#                       escape-process it differently. Dynamic values stay guarded by
-#                       assert_anchor in scripts/adapter-conformance-assert.sh.
-#   - gnu-bre-escape:   `\?` `\+` `\|` on a sed or grep line — GNU BRE extensions; BSD
-#                       reads them literally, so the pattern silently matches nothing.
-#   - grep-perl:        `grep -P` — GNU grep only, and only when built with PCRE.
+# Host-tool portability sweep: flag shell constructs whose behaviour depends on which sed,
+# grep or awk the host ships (issue #107, ADR 0013; doc/architecture/overview.md). The rules:
+#   - sed-in-place:     `sed -i`: BSD sed takes the next argument as a backup suffix.
+#   - awk-v-backslash:  a backslash in a literal `awk -v` value: gawk and mawk escape-process
+#                       it differently (#106). Dynamic values stay guarded by assert_anchor in
+#                       scripts/adapter-conformance-assert.sh.
+#   - gnu-bre-escape:   `\?` `\+` `\|` on a sed or grep line: GNU BRE extensions; BSD reads
+#                       them literally, so the pattern silently matches nothing.
+#   - grep-perl:        `grep -P`: GNU grep only, and only when built with PCRE.
 #
 # Exemptions: a whole-line comment is never a finding. A line that must keep a construct
-# (a heredoc that mentions one, say) carries a trailing `# portability-ok: <reason>`; the
-# reason is required, so a bare marker is still reported.
+# carries a trailing `# portability-ok: <reason>`; a bare marker is still reported.
 #
-# Known limits — it is line-based: a flag on a continuation line after `sed \` is not
-# seen, and values built from variables are invisible. It is a backstop for the cheap
-# cases; the macOS CI job is the backstop for the rest.
+# Known limits: it is line-based, so it misses a flag on a continuation line after `sed \` and
+# values built from variables. The macOS CI job is the backstop for those.
 #
-# The rules prove themselves before every scan, the roadmap-length precedent: each rule's
-# broken example is run through the real scan path and must be reported, so a rule whose
-# pattern rotted cannot report "clean". This file is skipped by the scan — it necessarily
-# spells every banned construct.
+# The rules prove themselves before every scan (self_check), so a rotted pattern cannot report
+# "clean". This file is skipped by the scan: it spells every banned construct.
 #
 # Usage: scripts/portability-check.sh <file>...   (exit 0 clean, 1 findings, 2 usage)
 set -euo pipefail
@@ -37,10 +26,9 @@ if [[ $# -eq 0 ]]; then
   exit 2
 fi
 
-# One rule per line: "id|advice|broken example|ERE". The ERE is the remainder, so it may
-# contain `|`; the other fields may not. @W@ is a word-start guard (POSIX ERE has no \b),
-# expanded below. A quoted heredoc keeps every backslash literal, so the EREs read as
-# grep -E sees them.
+# One rule per line: "id|advice|broken example|ERE". Only the ERE, as the remainder, may contain
+# `|`. @W@ is a word-start guard (POSIX ERE has no \b), expanded below. The quoted heredoc keeps
+# every backslash literal.
 W='(^|[^[:alnum:]_.-])'
 RULES=()
 while IFS= read -r rule; do
@@ -55,8 +43,8 @@ EOF
 EXEMPT_RE='# portability-ok:[[:space:]]*[^[:space:]]'
 COMMENT_RE='^[[:space:]]*#'
 
-# scan_file <file>: print one finding per hit, return 1 if there was any. The single place
-# the rules are applied, so the self-check below exercises the same path the scan does.
+# scan_file <file>: print one finding per hit, return 1 if there was any. The self-check below
+# goes through it too.
 scan_file() {
   local f="$1" rule id advice example ere hit lineno text found=0
   for rule in "${RULES[@]}"; do
@@ -79,9 +67,8 @@ self_check_fail() {
   exit 1
 }
 
-# Per rule: the ERE compiles, the id is unique, and a fixture run through scan_file is
-# reported exactly where it should be — the bare example (line 1) and the example with a
-# reasonless marker (line 4), but not the commented-out example (2) or the exempted one (3).
+# Per rule: the ERE compiles, the id is unique, and scan_file reports the bare example (line 1)
+# and the one with a reasonless marker (4), but not the commented-out (2) or exempted one (3).
 self_check() {
   local rule id advice example ere rc fixture out ids=" "
   fixture="$(mktemp)"

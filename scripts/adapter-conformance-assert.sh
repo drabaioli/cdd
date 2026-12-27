@@ -1,66 +1,44 @@
 #!/usr/bin/env bash
 # Contract checks for scripts/adapter-conformance-check.sh, the adapter-conformance gate.
 #
-# Same reasoning as scripts/prompt-seam-assert.sh and scripts/command-drift-assert.sh,
-# applied to the guard that checks a capability adapter. The argument is sharper here
-# than for either of those: the only subject in this tree is a CONFORMANT adapter, so
-# the gate passes on every run and will keep passing whether or not it still works.
-# A conformance checker's whole value is its ability to fail.
+# The case for mutation-testing a guard (doc/architecture/overview.md) is sharpest here: every
+# adapter in the tree is conformant, so the gate passes on every run whether or not it still
+# works. This breaks one thing at a time in a throwaway copy of an adapter and requires the
+# checker to fail, naming what it caught. Each of the checker's seven checks gets at least one
+# mutation, against the GitHub tracker adapter:
+#   1. describe is hermetic: describe authenticates; describe emits non-JSON.
+#   2. describe is contract-shaped: it lists itself in verbs; it emits a null; its ref_pattern
+#      is not a valid ERE; it claims the code-host capability.
+#   3. Declared verbs dispatch: a declared verb's dispatch branch exits 3.
+#   4. Unsupported verb -> 3: an unknown verb exits 1; a contract verb is implemented but not
+#      declared (no shipped adapter exercises that probe, each declares every verb).
+#   5. Usage error -> 2: a missing argument exits 1.
+#   6. Missing backend -> 4: an absent `gh` exits 1.
+#   7. Secret scan: one planted secret per pattern the scan carries.
 #
-# So this script mutation-tests it: break one thing at a time in a throwaway copy of the
-# adapter and require the checker to notice, naming what it noticed. Each of the
-# checker's seven checks gets at least one mutation, against the GitHub adapter:
-#   1. describe is hermetic      — describe authenticates; describe emits non-JSON.
-#   2. describe is contract-shaped — describe lists itself in verbs; it emits a null;
-#      its ref_pattern is not a valid ERE; it claims the code-host capability while
-#      being checked as a tracker.
-#   3. Declared verbs dispatch   — a declared verb's dispatch branch exits 3.
-#   4. Unsupported verb -> 3     — an unknown verb exits 1 instead; a contract verb the
-#      adapter implements but no longer declares (the checker's undeclared-contract-verb
-#      probe, which no shipped adapter exercises now that each declares every verb).
-#   5. Usage error -> 2          — a missing argument exits 1 instead.
-#   6. Missing backend -> 4      — an absent `gh` exits 1 instead.
-#   7. Secret scan               — one planted secret per pattern the scan carries (a
-#      GitHub token prefix, a fine-grained PAT, an Atlassian token prefix, a GitLab
-#      token prefix, a hardcoded basic-auth header, a PEM header, a secret-shaped
-#      assignment), because the
-#      patterns are independent greps and one plant would leave the rest free to rot
-#      unnoticed.
+# Against the Jira adapter, whose failure modes are configuration rather than tooling:
+#   1. The scrub: describe requires credentials, with fake JIRA_* values exported in THIS
+#      script's environment, so only the checker's `env -i` keeps them from the subject.
+#   6. Missing config -> 4: unset configuration exits 1.
 #
-# And against the Jira adapter, whose failure modes are configuration rather than tooling:
-#   1. The scrub                 — describe requires credentials, with fake JIRA_* values
-#      exported in THIS script's environment. Only the checker's `env -i` keeps them from
-#      reaching the subject; without it, this mutation passes on any host that has them set.
-#   6. Missing config -> 4       — unset configuration exits 1 instead.
+# Against the GitHub code-host adapter:
+#   2. describe claims the tracker capability.
+#   3. A declared verb's dispatch branch exits 3.
+#   5. A missing branch exits 1 instead of 2.
+#   6. An absent `gh` exits 1 instead of 4.
 #
-# And against the GitHub code-host adapter, checked against the code-host contract:
-#   2. describe is contract-shaped — it claims the tracker capability.
-#   3. Declared verbs dispatch   — a declared verb's dispatch branch exits 3.
-#   5. Usage error -> 2          — a missing branch exits 1 instead.
-#   6. Missing backend -> 4      — an absent `gh` exits 1 instead.
+# Against the two GitLab adapters, env-configured like Jira:
+#   6. Unset configuration exits 1 instead of 4 (the tracker's `require_config`, the code
+#      host's `require_backend`).
 #
-# And against the two GitLab adapters, env-configured like Jira:
-#   6. Missing config -> 4       — unset configuration exits 1 instead, once per adapter
-#      (the tracker's `require_config`, the code host's `require_backend`).
+# Six controls must PASS: an unmutated copy of each of the five adapters (else every
+# "detection" could be a checker that fails on everything), and an adapter omitting the
+# optional `create_target`, so the checker cannot start requiring an optional field.
 #
-# Plus six controls, which are what make the mutations mean anything:
-#   - An unmutated copy must PASS. Without this, every mutation could be "detected" by a
-#     checker that is simply broken and fails on everything.
-#   - An adapter that omits the optional `create_target` must PASS, pinning the other
-#     direction: the checker must not have quietly started requiring an optional field.
-#   - An unmutated copy of the Jira adapter must PASS, for the same reason as the first.
-#   - An unmutated copy of the code-host adapter must PASS, likewise.
-#   - An unmutated copy of each GitLab adapter must PASS, likewise.
-#
-# The checker is always told which contract to check (its second argument), because
-# the sandbox copy's path no longer names the capability the way the real one does.
-#
-# Every mutation is verified to have actually CHANGED the file before the checker runs.
-# A mutation whose anchor has rotted away applies nothing, and a checker "detecting" an
-# unbroken adapter would be the same false confidence this script exists to prevent.
-#
-# It copies the working tree's adapter, not HEAD's, so this gate tests the checker and
-# the adapter as they are right now. The real tree is never mutated.
+# The checker is always told which contract to check, because the sandbox copy's path does not
+# name the capability. Every mutation is verified to have changed the file first: a rotted
+# anchor would otherwise report a detection it never made. The copies come from the working
+# tree, which is never mutated.
 #
 # Usage: scripts/adapter-conformance-assert.sh   (no arguments; no side effects outside $TMPDIR)
 
@@ -87,9 +65,7 @@ pass() { echo "ok: $*"; }
 [[ -x "$GITLAB_TRACKER_ADAPTER" ]] || fail "adapter not found or not executable: $GITLAB_TRACKER_ADAPTER"
 [[ -x "$GITLAB_CODE_HOST_ADAPTER" ]] || fail "adapter not found or not executable: $GITLAB_CODE_HOST_ADAPTER"
 
-# jq is required: the checker under test needs it, and without it every mutation would
-# fail for the wrong reason. A missing tool is a failure, never a skip
-# (scripts/ci.sh).
+# Without jq every mutation would fail for the wrong reason. A missing tool fails, never skips.
 command -v jq >/dev/null 2>&1 || fail "jq is required and not installed"
 
 WORK="$(mktemp -d)"
@@ -99,10 +75,8 @@ SUBJECT="$WORK/subject.sh"
 cp "$ADAPTER" "$MASTER" || fail "could not copy $ADAPTER into the sandbox"
 
 # --- Mutation helpers ---------------------------------------------------------
-# Rewrite the master into the subject through an awk program. Not `sed -i`: the in-place
-# flag differs between GNU and BSD sed, and this runs on contributors' hosts too. Each
-# helper asserts the rewrite changed something, so a rotted anchor fails loudly here
-# instead of producing a vacuous "detection" below.
+# Rewrite the master into the subject through an awk program, and fail if nothing changed.
+# `sed -i` differs between GNU and BSD.
 apply() {  # apply <label> <awk arg>...
   local label="$1"; shift
   awk "$@" "$MASTER" > "$SUBJECT" || fail "$label: awk rewrite failed"
@@ -112,14 +86,10 @@ apply() {  # apply <label> <awk arg>...
   return 0
 }
 
-# An anchor rides into awk through `-v`, and a `-v` assignment undergoes ESCAPE
-# PROCESSING before the value is ever read as a regex. The implementations disagree
-# about what that does to a backslash: gawk strips `\(` to a bare `(` — which is then
-# the grouping metacharacter, matching nothing here — while mawk leaves it literal. An
-# anchor that works on one host silently matches nothing on the other, and the only
-# reason that surfaces at all is the changed-nothing assertion in apply(). So anchors
-# use BRACKET EXPRESSIONS for literal metacharacters (`[(]`, `[{]`, `[[]`, `[$]`) and
-# carry no backslash at all; this guard is what keeps the next one from creeping back.
+# A `-v` value is escape-processed before it is read as a regex, and gawk strips `\(` to the
+# grouping metacharacter while mawk keeps it, so a backslashed anchor works on one host and
+# matches nothing on the other. Anchors use bracket expressions instead (`[(]`, `[{]`, `[[]`,
+# `[$]`).
 assert_anchor() {  # assert_anchor <label> <line regex>
   [[ "$2" != *\\* ]] ||
     fail "$1: anchor '$2' contains a backslash; use a bracket expression instead — \
@@ -128,15 +98,14 @@ a -v assignment is escape-processed, and gawk and mawk disagree about the result
 
 mutate_replace_line() {  # mutate_replace_line <label> <line regex> <replacement>
   assert_anchor "$1" "$2"
-  # SC2016: single quotes are deliberate — $0 is awk's whole-line variable, not a shell
-  # positional. The shell values ride in on -v, which is what keeps them unexpanded here.
+  # SC2016: $0 is awk's whole-line variable; the shell values arrive through -v.
   # shellcheck disable=SC2016
   apply "$1" -v "repl=$3" -v "pat=$2" '$0 ~ pat && !done { print repl; done = 1; next } { print }'
 }
 
 mutate_insert_after() {  # mutate_insert_after <label> <line regex> <inserted line>
   assert_anchor "$1" "$2"
-  # SC2016: as above — $0 is awk's, and the shell values arrive through -v.
+  # SC2016: as above.
   # shellcheck disable=SC2016
   apply "$1" -v "ins=$3" -v "pat=$2" '{ print } $0 ~ pat && !done { print ins; done = 1 }'
 }
@@ -204,18 +173,15 @@ mutate_prog "declared verb exits 3" \
 expect_fail "a declared-but-unimplemented verb is caught" "declared verb 'issue-transition' exits 3"
 
 # --- Check 4: an unsupported verb exits 3 -------------------------------------
-# Scoped to the line after the unknown-verb message, the only exit 3 the adapter
-# carries, so the mutation cannot land anywhere else.
+# Scoped to the line after the unknown-verb message, the only exit 3 the adapter carries.
 # SC2016: $0 is awk's current line.
 # shellcheck disable=SC2016
 mutate_prog "unknown verb exits 1" \
   '{ if (prev ~ /unknown verb/) sub(/exit 3/, "exit 1"); print; prev = $0 }'
 expect_fail "an unknown verb exiting 1 instead of 3 is caught" "expected exit 3, got 1"
 
-# Every shipped adapter now declares every contract verb, so the checker's loop over
-# undeclared contract verbs runs over nothing on the real tree. Drop issue-transition
-# from the declaration while its implementation stays: the probe must find it answering
-# (exit 2, a usage error) where an undeclared verb has to exit 3.
+# Drop issue-transition from the declaration while its implementation stays: the probe must
+# find it answering (exit 2, a usage error) where an undeclared verb has to exit 3.
 mutate_replace_line "issue-transition implemented but undeclared" '^DECLARED_VERBS=' \
   'DECLARED_VERBS='"'"'["issue-read","issue-list","issue-create","issue-comment","issue-close-token"]'"'"''
 expect_fail "an implemented-but-undeclared contract verb is caught" "undeclared contract verb 'issue-transition'"
@@ -231,11 +197,9 @@ mutate_prog "missing backend exits 1" \
 expect_fail "a missing backend exiting 1 instead of 4 is caught" "expected exit 4, got 1"
 
 # --- Check 7: the secret scan -------------------------------------------------
-# One mutation per pattern the scan carries, not one for the scan as a whole: the
-# patterns are independent greps, so a single planted secret leaves the others free to
-# rot unnoticed. Each is planted inside a comment so the adapter still runs and the
-# earlier checks stay green, leaving the scan as the thing that fires. The values are
-# deliberately well-formed but worthless.
+# One mutation per pattern: they are independent greps, so a single plant leaves the others
+# free to rot. Each sits in a comment so the adapter still runs and only the scan fires. The
+# values are well-formed but worthless.
 while IFS='|' read -r what literal; do
   mutate_insert_after "$what" '^set -euo pipefail' "# $literal"
   expect_fail "$what in the adapter is caught" "secret-shaped string"
@@ -250,26 +214,23 @@ a secret-shaped assignment|api_key = "not-a-real-secret-but-shaped-like-one"
 SECRETS
 
 # --- Control: an optional field stays optional --------------------------------
-# The mirror of the mutations above. `create_target` is omit-when-underivable by the
-# contract, so an adapter that never emits it is conformant — a checker that started
-# requiring it would be wrong in the direction no mutation can reveal.
-# SC2016: the regex matches the adapter's literal `$target` text; expanding it here
-# would look for this script's own (unset) variable instead.
+# The contract lets an adapter omit `create_target`; a checker that started requiring it
+# would be wrong in a way no mutation can reveal.
+# SC2016: the regex matches the adapter's literal `$target` text.
 # shellcheck disable=SC2016
 mutate_replace_line "create_target omitted" '^  if [[][[] -n "[$]target" []][]]; then' '  if false; then'
 expect_pass "control: an adapter omitting the optional create_target passes"
 
 # --- The Jira adapter ---------------------------------------------------------
-# From here on the helpers rewrite a copy of the Jira adapter instead.
+# From here on the helpers rewrite a copy of the Jira adapter.
 ADAPTER="$JIRA_ADAPTER"
 cp "$ADAPTER" "$MASTER" || fail "could not copy $ADAPTER into the sandbox"
 
 cp "$MASTER" "$SUBJECT"; chmod 755 "$SUBJECT"
 expect_pass "control: an unmutated copy of the Jira adapter passes"
 
-# Check 1, through the scrub. The fake values are exported here, in the checker's own
-# environment, so the checker's `env -i` is the only thing standing between them and a
-# describe that needs them.
+# Check 1, through the scrub: the fake values are exported in the checker's own environment,
+# so only its `env -i` stands between them and a describe that needs them.
 mutate_insert_after "describe requires credentials" '^verb_describe[(][)] [{]' \
   '  require_config JIRA_BASE_URL JIRA_EMAIL JIRA_API_TOKEN'
 export JIRA_BASE_URL="https://example.invalid" JIRA_EMAIL="nobody@example.invalid" \
@@ -314,8 +275,7 @@ mutate_prog "code-host missing backend exits 1" \
 expect_fail "a code-host missing backend exiting 1 instead of 4 is caught" "expected exit 4, got 1"
 
 # --- The GitLab adapters -------------------------------------------------------
-# Env-configured like Jira, so the failure mode worth pinning is the same: missing
-# configuration must be 4 (not configured), not 1 (operation failed).
+# Env-configured like Jira: missing configuration must be 4, not 1.
 ADAPTER="$GITLAB_TRACKER_ADAPTER"
 CAP="tracker"
 cp "$ADAPTER" "$MASTER" || fail "could not copy $ADAPTER into the sandbox"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # CDD's test guard: a Claude Code PreToolUse hook on the edit tools (wired in
 # .claude/settings.json). It asks the human before an edit to an existing test file that the
-# approved plan does not name, so a test cannot be quietly rewritten to make the code pass.
+# approved plan does not name.
 # Why: https://github.com/drabaioli/cdd/blob/main/doc/architecture/adr/0033-guard-existing-tests-with-a-hook.md
 # and https://github.com/drabaioli/cdd/blob/main/doc/architecture/adr/0041-ask-when-the-test-guard-cannot-check.md;
 # the rule: CDD process doc, section 2.12.
@@ -9,18 +9,16 @@
 # This file belongs to CDD and changes with it (/cdd-retrofit carries those changes over);
 # do not edit it locally.
 #
-# Inputs, and nothing else:
-#   - the hook's JSON on stdin (tool_input.file_path, or tool_input.notebook_path);
+# Inputs:
+#   - the hook's JSON on stdin;
 #   - the `- Test paths:` line of doc/knowledge_base/engineering-practices.md: backticked shell
 #     patterns matched against the repo-relative path, `*` also matching `/`;
 #   - git: a file tracked at HEAD is existing, anything else is new;
 #   - the task's plan file, ~/.cdd/handoffs/<repo>/<branch>.plan.md: a file named in backticks
 #     in its `## File map` (alone or as a `file:line` pointer) is approved.
 # It prints a permission decision of "ask" or nothing; never "allow", never "deny". Nothing to
-# guard is a silent exit 0: not in a git repo, a file outside it or in a directory not yet
-# created, no contract, no declared patterns, no match, not tracked at HEAD, named in the plan.
-# Needs jq and git (CDD required tools); a missing one asks before every edit, naming the tool
-# (CDD process doc, section 2.18).
+# guard is a silent exit 0. A missing jq or git (CDD required tools, process doc section 2.18)
+# asks before every edit.
 set -euo pipefail
 
 for tool in jq git; do

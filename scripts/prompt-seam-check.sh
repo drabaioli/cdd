@@ -1,18 +1,13 @@
 #!/usr/bin/env bash
-# Deterministic seam-contract checks for the CDD repo's own prompts (Tier 1; issue #23).
+# Deterministic seam-contract checks for the CDD repo's own prompts (issue #23, ADR 0002).
 #
-# CDD's slash-commands are agentic prompts whose steps hand artifacts to each other.
-# Producer and consumer must agree on each artifact's shape, and a one-sided edit can
-# silently strand a downstream step. This script pins those seams with grep/diff only —
-# no LLM, no API key, no flakiness — the same proven shape as command-drift-check.sh.
+# Slash commands hand artifacts to each other, and a one-sided edit to an artifact's shape can
+# silently strand a downstream step. This pins those seams with grep/diff only. CDD-repo-only:
+# not shipped in template/.
 #
-# It is a CDD-repo-only check (the meta-project guarding its own command set/docs); it is
-# not shipped in template/ and does not run in downstream projects' CI. See the #23
-# investigation comment for the verdict and the deferred Tier 2/3 follow-ups.
-#
-# The CHECKS registry below is the single source of what this script checks, the way
-# ci.sh's GATES registry is for the gate sequence; `prompt-seam-check.sh list` prints it.
-# Every prose restatement of the count is pinned against that registry by the last check.
+# The CHECKS registry below is the single source of what this script checks;
+# `prompt-seam-check.sh list` prints it, and the last check pins every prose restatement of
+# the count against it.
 #
 # Usage: scripts/prompt-seam-check.sh [list]
 set -euo pipefail
@@ -29,9 +24,8 @@ PRE="$REPO_CMDS/cdd-pre-pr.md"
 EXT_PRE=".cdd/extensions/cdd-pre-pr.md"   # this repo's own additions to /cdd-pre-pr
 
 # --- Check registry -----------------------------------------------------------
-# "slug|description", in run order. Each slug has one check_<slug-with-underscores>()
-# function below, and prompt-seam-assert.sh pins that pairing in both directions — a
-# check function nobody registered would never run, and would never be missed.
+# "slug|description", in run order. Each slug has one check_<slug_with_underscores>() function
+# below; prompt-seam-assert.sh pins that pairing in both directions.
 CHECKS=(
   "command-refs|every /cdd-* reference resolves to a command file or is whitelisted"
   "issue-refs|the issue refs recorded on the state record are read back and turned into close lines"
@@ -56,9 +50,8 @@ whitelisted() {
 }
 
 # --- Check: command-name resolution -------------------------------------------
-# Every `/cdd-*` reference across the repo's markdown resolves to an existing
-# .claude/commands/cdd-*.md, or is a whitelisted non-command (shell helper, marker
-# path, retired name) in scripts/prompt-seam-whitelist.txt.
+# Every `/cdd-*` reference in the repo's markdown resolves to a .claude/commands/cdd-*.md, or
+# is a whitelisted non-command (shell helper, marker path, retired name).
 check_command_refs() {
   local -a md_files cmd_tokens
   local tok name
@@ -76,17 +69,13 @@ check_command_refs() {
 }
 
 # --- Check: issue-ref contract ------------------------------------------------
-# One seam, one contract: which issues a task closes. The issue refs cdd-next-step.md
-# records on the state record (cdd-state issue-refs) are read back (cdd-state get
-# issue_refs) and turned into close lines through the adapter's issue-close-token in
-# cdd-pre-pr.md. The state record is the only carrier — there is no branch-name token
-# and no commit trailer — so a one-sided edit here loses the close lines outright. The
-# same holds for the partial mark: cdd-pre-pr.md writes it (cdd-state partial-refs) and
-# the worktree helper reads it back (partial_refs) to leave such an issue open.
-# Only the command files are read: prose naming these tokens while explaining this very
-# check lives in .cdd/extensions/cdd-pre-pr.md, so it cannot satisfy the needles and let
-# the §11 block that *does* the work be deleted outright — the check stays pinned to the
-# seam rather than to its own documentation.
+# Which issues a task closes: cdd-next-step.md records the refs on the state record, and
+# cdd-pre-pr.md reads them back and turns them into close lines through the adapter's
+# issue-close-token. The state record is the only carrier, so a one-sided edit loses the
+# close lines outright. Likewise the partial mark: cdd-pre-pr.md writes it and the worktree
+# helper reads it back to leave such an issue open.
+# Only the command files are read: prose that names these tokens to explain this check lives
+# in .cdd/extensions/cdd-pre-pr.md, where it cannot satisfy the needles in place of §11.
 check_issue_refs() {
   grep -qF 'cdd-state issue-refs' "$NEXT" \
     || note "issue-ref producer broken: $NEXT no longer records the refs with cdd-state issue-refs"
@@ -104,18 +93,13 @@ check_issue_refs() {
 # --- Check: path-existence linter ---------------------------------------------
 # Backticked tokens that look like a repo-relative path (contain '/', end in a known
 # extension, no placeholders/globs/home/vars/brace-expansion) must resolve to a real file.
-# The process doc is in scope alongside the prompts and the two root indexes: it cites ADRs
-# and architecture docs by path, and a rename on either side would otherwise strand them.
-# So are this repo's command extensions (.cdd/extensions/*.md), which cite scripts by path.
-# A token under .cdd/extensions/ itself is not a path to resolve: an extension file is
-# optional by design, so a command naming one that does not exist is not broken — the
+# A token under .cdd/extensions/ is exempt: an extension file is optional, and the
 # extension-points check pins those names instead.
 check_paths() {
   local f p
   for f in "$REPO_CMDS"/cdd-*.md .cdd/extensions/*.md CLAUDE.md README.md "$PROCESS_DOC_KB"; do
     [[ -e "$f" ]] || continue   # the extensions glob matches nothing in a tree without any
-    # SC2016: the single quotes below are deliberate — the grep/sed patterns match
-    # literal backtick characters in the markdown; no shell expansion is wanted.
+    # SC2016: the grep/sed patterns match literal backticks; no expansion is wanted.
     # shellcheck disable=SC2016
     while IFS= read -r p; do
       [[ -e "$p" ]] && continue
@@ -132,14 +116,10 @@ check_paths() {
 }
 
 # --- Check: required-section presence per command -----------------------------
-# Curated load-bearing headings. Not the full set — the seam-critical steps whose
-# silent removal would break a downstream prompt.
+# Only the seam-critical steps, whose silent removal would break a downstream prompt.
 #
-# Matching is on the heading *title*: the `## ` marker and any `<N>. ` / `<N>a. ` step
-# prefix are stripped from both sides, so renumbering a step is a no-op (issue #64) while
-# a dropped heading still fails. The pinned entries below are therefore bare titles — a
-# number left in one would be stripped along with the file's own and so could never be
-# enforced, i.e. it would rot silently, which is the failure this check exists to prevent.
+# Matching is on the heading title: `## ` and any `<N>. ` / `<N>a. ` prefix are stripped from
+# the file's side, so renumbering a step is a no-op (issue #64). Pin bare titles below.
 heading_titles() {  # heading_titles <file>
   grep -E '^## ' "$1" | sed -E 's/^## +//; s/^[0-9]+[a-z]*\. +//' || true
 }
@@ -200,10 +180,8 @@ check_headings() {
 }
 
 # --- Check: gate-count contract -----------------------------------------------
-# The runner's registry is the source of truth for how many gates there are; CLAUDE.md,
-# which declares the runner, also states the count in prose, and a pre-PR session reads
-# the prose to describe what it ran. `ci.sh list` is the same interface
-# ci-runner-assert.sh consumes; `list` returns before the runner does any work.
+# The runner's registry is the source of truth for the gate count; CLAUDE.md also states it
+# in prose, which a pre-PR session reads to describe what it ran.
 check_gate_count() {
   local gate_count f=CLAUDE.md
   gate_count="$(./scripts/ci.sh list | grep -c .)"
@@ -214,15 +192,11 @@ check_gate_count() {
 }
 
 # --- Check: engineering-floor practice-set contract ---------------------------
-# /cdd-bootstrap resolves the engineering-practices contract from one batched discovery
-# question, so the practices it asks about must be the ones the template contract
-# actually carries as open. A row added to (or renamed in) the contract that the prompt
-# never asks about ships resolved by guess — the one thing resolving-at-bootstrap exists
-# to prevent. Negotiable means "status not plainly Enforced or Upheld": a row marked
-# `— Enforced` or `— Upheld` outright (documentation) is not up for discussion, and a heading with no `— <status>`
-# suffix at all ("How this list grows") is not a practice row. Both sides must name the
-# row identically, exactly as with the issue-ref tokens — no mapping table here, which
-# would be a third copy free to drift from both.
+# /cdd-bootstrap resolves the engineering-practices contract from one discovery question, so
+# a contract row that question never names ships resolved by guess. Open means "status not
+# plainly Enforced or Upheld"; a heading with no `— <status>` suffix ("How this list grows")
+# is not a practice row. Both sides name the row identically: a mapping table here would be a
+# third copy free to drift.
 check_engineering_floor() {
   local contract="template/doc/knowledge_base/engineering-practices.md"
   local bootstrap="$REPO_CMDS/cdd-bootstrap.md"
@@ -240,11 +214,9 @@ check_engineering_floor() {
 }
 
 # --- Check: plan-file section contract ----------------------------------------
-# The plan file (process doc 2.15) is the ONLY artifact crossing from the plan session
-# to the implementation session, so a section renamed on one side and not the other
-# strands it silently. cdd-plan.md is the producer: its fenced `# Plan:` schema block
-# names the sections. cdd-implement.md is the consumer and must still name each one.
-# Same awk shape command-drift-check.sh uses for the handoff schema.
+# The plan file (process doc §2.15) is the only artifact crossing from the plan session to
+# the implementation session, so a one-sided rename strands a section silently. The fenced
+# `# Plan:` schema block in cdd-plan.md names the sections; cdd-implement.md must name each.
 plan_schema_headings() {  # plan_schema_headings <file>
   awk '/^# Plan:/ { in_schema = 1 }
        in_schema && /^## / { print }
@@ -268,20 +240,15 @@ check_plan_sections() {
 }
 
 # --- Check: lane-marker contract ----------------------------------------------
-# The small-change lane is routed by one marker on the task state record. /cdd-next-step
-# is the sole producer and cdd-worktree.sh the sole consumer, on two separate paths
-# (launch and resume). A one-sided edit degrades silently to the standard lane — the safe
-# direction, and exactly why nothing else would ever notice. Same shape as the
-# issue-ref check.
+# The small-change lane is routed by one marker on the state record: /cdd-next-step writes
+# it, cdd-worktree.sh reads it on two paths (launch and resume). A one-sided edit degrades
+# silently to the standard lane, so nothing else would notice.
 #
-# Both routing paths live in their own function, so pin each one by name. Counting
-# occurrences would not do: a comment, or the `-f .claude/commands/cdd-small-change.md`
-# probe, satisfies a count while the route itself is gone. So: comment lines dropped,
-# and the trailing `.md` form excluded, leaving only the command named as a command.
-# The function header is matched as a literal string, not a regex: `awk -v` runs its own
-# escape processing over the value, and implementations disagree about what survives it
-# (mawk keeps `\(`, gawk strips it and warns), so a backslash here matches on one host
-# and silently stops matching on the next.
+# Each routing path is pinned by its function's name, not by counting occurrences: a comment,
+# or the `-f .claude/commands/cdd-small-change.md` probe, would satisfy a count. Hence comment
+# lines are dropped and the trailing `.md` form is excluded.
+# The function header is matched as a literal string: a backslash in an `awk -v` value is
+# escape-processed differently by mawk and gawk.
 lane_routes_in() {  # lane_routes_in <function-name>
   grep -qE -- '/cdd-small-change([^.]|$)' < <(
     awk -v fn="$1() {" '$0 == fn { inside = 1; next } inside && /^}/ { exit } inside' \
@@ -302,11 +269,8 @@ check_lane_marker() {
 }
 
 # --- Check: eligibility-heuristic wording -------------------------------------
-# The heuristic decides which lane a task takes, and it is applied twice: once by
-# /cdd-next-step when it recommends, once by /cdd-small-change when it re-checks and
-# decides whether to take the off-ramp. Two commands applying two different sentences is
-# a silent split. It is restated rather than cited because the template ships no copy of
-# the process doc, so a pointer would dangle in every downstream project.
+# Two commands apply the heuristic: /cdd-next-step recommends a lane, /cdd-small-change
+# re-checks it. Restated rather than cited because the template ships no process doc.
 check_heuristic() {
   local heuristic="If you can state the finished diff in one sentence, before any exploration, it's small. If in doubt, take the standard lane."
   local f
@@ -318,11 +282,9 @@ check_heuristic() {
 }
 
 # --- Check: code-host callers ------------------------------------------------
-# /cdd-pre-pr finds, opens and edits the PR and /cdd-process-pr finds, reads and answers
-# it through the resolved code-host adapter, and with none installed stop or skip with
-# the /cdd-retrofit line (ADR 0012). A one-sided edit that dropped the adapter calls would
-# leave every project unable to open, update or process a PR — the same class as the
-# issue-refs seam.
+# /cdd-pre-pr and /cdd-process-pr reach the PR only through the code-host adapter (ADR 0012),
+# so an edit dropping these calls would leave every project unable to open, update or
+# process a PR.
 check_code_host_callers() {
   local process="$REPO_CMDS/cdd-process-pr.md" verb
   for verb in pr-create pr-for-branch pr-edit; do
@@ -337,14 +299,10 @@ check_code_host_callers() {
 }
 
 # --- Check: retrofit task record ---------------------------------------------
-# /cdd-retrofit commits on a branch of its own in another repo, then has to leave that
-# branch the same trail /cdd-next-step leaves every other task: a seeded state record,
-# advanced to implementation_done, so /cdd-pre-pr, cdd-worktree-resume and
-# cdd-worktree-done treat it as a task already built. Drop either call and the branch
-# silently becomes an orphan again — pre-PR falls back on the base branch, resume sends
-# the user to the review-side commands with no record behind them, and cleanup is back
-# to a bare `git worktree remove` that leaves the merged branch behind. So the producer
-# side is pinned, and the advice it replaced is pinned out.
+# /cdd-retrofit commits on a branch of its own in another repo and must leave it a task
+# record: seeded, then advanced to implementation_done. Without it the branch is an orphan to
+# /cdd-pre-pr, cdd-worktree-resume and cdd-worktree-done. The advice cdd-worktree-done
+# replaced, a bare `git worktree remove`, leaves the merged branch behind and is pinned out.
 check_retrofit_record() {
   local retro="$REPO_CMDS/cdd-retrofit.md" needle
   for needle in 'cdd-state seed' 'cdd-state set implementation_done' 'cdd-worktree-done'; do
@@ -358,17 +316,15 @@ check_retrofit_record() {
 }
 
 # --- Check: command extension points -------------------------------------------
-# A project never edits a shipped command (ADR 0020): each one first reads its own
-# .cdd/extensions/<command>.md, and the four that run gates take the check runner from
-# CLAUDE.md rather than a placeholder of their own. A one-sided edit that dropped either
-# would send downstream projects back to hand-editing commands — and nothing else would
-# notice, since a command with no extension file behaves exactly as before. So:
+# A project extends a shipped command instead of editing it (ADR 0020). A command with no
+# extension file behaves the same either way, so nothing else would notice a dropped seam:
 #   (a) every shipped command names its own extension file, and none carries the old
 #       `<check runner command>` placeholder (that would declare the runner twice);
 #   (b) the four gate-running commands name the runner CLAUDE.md declares;
-#   (c) every `##` heading in this repo's own extensions names a real step of its
-#       command — an extension attaches by step title, so a renamed step strands it.
-# Captured into variables rather than piped, as in the code-host-callers check.
+#   (c) every `##` heading in this repo's own extensions names a real step of its command: an
+#       extension attaches by step title, so a renamed step strands it.
+# Titles are captured, not piped into `grep -q`: it exits early, which fails a pipeline under
+# pipefail.
 check_extension_points() {
   local f name ext ext_titles cmd_titles title
   for f in template/.claude/commands/cdd-*.md; do
@@ -380,7 +336,7 @@ check_extension_points() {
   done
   for name in cdd-pre-pr cdd-merge-base cdd-implement cdd-small-change; do
     f="template/.claude/commands/$name.md"
-    # SC2016: the backticks are literal markdown, not command substitution.
+    # SC2016: the backticks are literal markdown.
     # shellcheck disable=SC2016
     grep -qF -- 'check runner `CLAUDE.md` declares' "$f" \
       || note "runner seam broken: $f no longer runs the check runner CLAUDE.md declares"
@@ -404,16 +360,12 @@ check_extension_points() {
 }
 
 # --- Check: seam-check-count contract -----------------------------------------
-# Same shape as the gate-count check, turned on this script: CHECKS above is the source
-# of truth for how many seam checks there are, and four files restate that count in prose
-# for four different audiences (the mutation harness, the pre-PR session, the practices
-# contract, the architecture overview). Collapsing them into one was considered and
-# rejected (issue #92) — as with the gate count, the restatements earn their keep, so they
-# are pinned instead. Registered last, and so counts itself: it is a check, it runs, and
-# `list` names it.
+# As with the gate count: CHECKS above is the source of truth, and four files restate the
+# count in prose for different audiences, so they are pinned rather than collapsed (issue
+# #92). It counts itself.
 #
-# Inherited weakness, deliberate, as with the gate count: this requires the correct count
-# to be *present*, it does not forbid a stale one elsewhere in the same file.
+# Known limit, as with the gate count: the correct count must be present; a stale one
+# elsewhere in the same file is not caught.
 check_check_count() {
   local n="${#CHECKS[@]}"
   local f
@@ -437,9 +389,8 @@ registry_slugs() {
   done
 }
 
-# Unlike ci.sh, which runs each gate in a subshell for isolation, the checks run in the
-# CURRENT shell: they report through note(), which sets the global `fail`, and a subshell
-# would discard it. Do not "fix" this by wrapping the dispatch in a subshell or a pipe.
+# The checks run in the CURRENT shell, unlike ci.sh's gates: note() sets the global `fail`,
+# which a subshell or a pipe would discard.
 main() {
   case "${1:-}" in
     list) registry_slugs; return 0 ;;

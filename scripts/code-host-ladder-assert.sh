@@ -1,27 +1,17 @@
 #!/usr/bin/env bash
-# Smoke for code-host adapter resolution in the worktree helpers (ADR 0010).
+# Smoke for code-host adapter resolution in the worktree helpers (ADR 0010). The ladder: the
+# project's .cdd/code-host, then the machine's ~/.cdd/adapters/code-host, then nothing
+# (ADR 0012: no built-in gh rung). Pins, at every helper call site that consults it:
+#   - missing (no file at a rung)  -> the next rung; with none at all, the PR-dependent steps
+#     skip with one line naming /cdd-retrofit
+#   - installed and working        -> it serves: the project rung first and silently, the
+#     machine rung announced in one stderr line (ADR 0023)
+#   - installed but broken         -> one line naming it, and NO lower rung
+#   - verb unsupported (undeclared, or exit 3 at runtime) -> the feature is skipped
 #
-# The helpers' PR lookups and default-branch lookup go down a ladder: the project's
-# .cdd/code-host, then the machine's ~/.cdd/adapters/code-host, then nothing (ADR 0012:
-# there is no built-in gh rung). This pins the cases of the broken-adapter rule at every
-# helper call site that consults it:
-#   - missing (no file at a rung)  -> the next rung; with none at all, the PR-dependent
-#     steps skip with one line naming /cdd-retrofit: gc reaps nothing, done falls to its
-#     keep/delete/abort prompt, list and resume show no PR status; `gh` is never called
-#   - installed and working        -> it serves and `gh` is never called; the project
-#     rung wins over the machine rung and serves silently; the machine rung is
-#     announced in exactly one stderr line (ADR 0023)
-#   - installed but broken (not executable; describe exits non-zero, prints non-JSON,
-#     reports an unsupported contract or another capability) -> one line naming it,
-#     and NO lower rung: neither a working machine adapter nor `gh` is consulted.
-#     gc, done, resume and cdd-worktree stop; list reports it and shows "-" PRs
-#   - verb unsupported (undeclared, or exit 3 at runtime) -> the feature is skipped:
-#     gc reaps nothing and exits 0, list shows "-"
-#
-# Like gc-assert.sh it stands in a local bare repo for origin, gives the helpers their
-# own $HOME, and stubs `gh` on PATH — a stub that only logs every call, which is what
-# proves "never falls back to gh". The stub adapters are small bash scripts that
-# log their own calls the same way.
+# Fixture: a local bare repo for origin, the helpers' own $HOME, and a `gh` stub on PATH that
+# only logs its calls, which is what proves "never falls back to gh". The stub adapters log
+# theirs the same way.
 #
 # Usage: scripts/code-host-ladder-assert.sh   (provisions and tears down its own temp tree)
 
@@ -35,8 +25,7 @@ pass() { echo "ok: $*"; }
 
 [[ -f "$HELPER" ]] || fail "helper not found: $HELPER"
 
-# jq is required: the helpers read an adapter's describe with it. A missing tool is a
-# failure, never a skip (scripts/ci.sh).
+# A missing tool is a failure, never a skip (scripts/ci.sh).
 command -v jq >/dev/null 2>&1 || fail "jq is required and not installed"
 
 WORK="$(mktemp -d)"
@@ -61,7 +50,7 @@ HOME_A="$WORK/home"
 GH_LOG="$WORK/gh.log"
 export GH_LOG
 
-# Stub gh: logs every call and answers nothing. No command may reach it.
+# Stub gh: logs every call and answers nothing.
 mkdir -p "$WORK/bin"
 cat > "$WORK/bin/gh" <<'EOF'
 #!/usr/bin/env bash
@@ -75,10 +64,9 @@ EOF
 chmod +x "$WORK/bin/gh" "$WORK/bin/claude"
 
 # make_adapter <dest> <mode> <default branch> <call log>
-# Modes: working; only-default (declares default-branch alone); declared-exit3
-# (declares the PR verbs but exits 3 on them); exit3-after-first (pr-merged answers
-# once, then exits 3); and the broken ones — nonexec,
-# desc-exit1, desc-nonjson, contract99, cap-tracker.
+# Modes: working; only-default (declares default-branch alone); declared-exit3 (declares the PR
+# verbs but exits 3 on them); exit3-after-first (pr-merged answers once, then exits 3); and the
+# broken ones: nonexec, desc-exit1, desc-nonjson, contract99, cap-tracker.
 make_adapter() {
   mkdir -p "$(dirname "$1")"
   printf '#!/usr/bin/env bash\nMODE=%q DEFAULT=%q LOG=%q\n' "$2" "$3" "$4" > "$1"
@@ -170,8 +158,8 @@ run() {
 
 show() { printf '\n--- stdout\n%s\n--- stderr\n%s\n' "$(cat "$WORK/out")" "$(cat "$WORK/err")"; }
 stderr_lines() { grep -c . "$WORK/err" || true; }
-# The list prints fixed-width columns ('%-40s  %-8s  %-8s  %-12s  %s'), and the PR
-# column holds a space ("#42 MERGED"), so it is cut by position, not by field.
+# The list prints fixed-width columns ('%-40s  %-8s  %-8s  %-12s  %s') and the PR column holds a
+# space ("#42 MERGED"), so cut by position, not by field.
 pr_column() {  # pr_column <branch> -> that row's PR column in cdd-worktree-list output
   awk -v b="$1" '$1 == b { print substr($0, 63, 12) }' "$WORK/out" | sed 's/ *$//'
 }
@@ -202,8 +190,8 @@ run "$MACHINE" cdd-worktree-resume
 grep -qF "$missing" "$WORK/err" || fail "no adapter: resume should print the missing-adapter line$(show)"
 ! grep -q '(PR #' "$WORK/out" || fail "no adapter: resume should show no PR status$(show)"
 
-# done: a squash-merged branch git cannot prove merged must reach the prompt (here
-# answered by EOF, which aborts), never be force-deleted or have its handoff reaped.
+# done: a squash-merged branch git cannot prove merged must reach the prompt (here EOF, which
+# aborts), never be force-deleted or have its handoff reaped.
 git -C "$MACHINE" worktree add -q "$WORK/machine-$MERGED" "$MERGED" 2>/dev/null
 run "$WORK/machine-$MERGED" cdd-worktree-done
 grep -qF "$missing" "$WORK/err" || fail "no adapter: done should print the missing-adapter line$(show)"
@@ -291,8 +279,8 @@ for mode in only-default declared-exit3; do
   pass "unsupported pr verbs ($mode): gc reaps nothing and exits 0, list shows '-'"
 done
 
-# An adapter that turns unsupported mid-run must not end GC after it has reaped:
-# the rest are kept with a warning, and the run still prints its summary.
+# An adapter that turns unsupported mid-run must not end GC after it has reaped: the rest are
+# kept with a warning, and the run still prints its summary.
 reset
 make_adapter "$PROJECT_RUNG" exit3-after-first trunk "$PROJECT_LOG"
 run "$MACHINE" cdd-worktree-gc

@@ -1,19 +1,9 @@
 #!/usr/bin/env bash
-# Contract for `cdd-state list --json`, the read-only listing of every task record on
-# the machine:
-#   - with no records it prints {"schema_version":1,"tasks":[]} and exits 0
-#   - each record appears as {repo, branch, record}, the record verbatim (x- and unknown
-#     keys included); repo.json, handoffs, plans and write temp files are not listed
-#   - a record that is invalid JSON, empty, or more than one value is listed as
-#     {repo, branch, error: "unparseable"}; one that is not an object with the helper's
-#     schema_version as {repo, branch, error: "unsupported_schema_version"}; neither stops
-#     the others being listed
-#   - it writes no file and pushes no ref (task-ref sync on), and needs no git repo
-#   - anything but exactly `--json` is a usage error, exit 2
+# Contract for `cdd-state list --json`, the read-only listing of every task record on the
+# machine: valid records verbatim, bad ones marked rather than dropped, nothing written or
+# pushed, no git repo needed.
 #
-# Usage: scripts/state-list-assert.sh
-# Takes no arguments; it provisions and tears down its own temp tree. Requires jq (cdd-state
-# stops without it); a missing jq is a failure, never a skip.
+# Usage: scripts/state-list-assert.sh   (provisions and tears down its own temp tree)
 
 set -euo pipefail
 

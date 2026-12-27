@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # CDD code-host capability adapter — GitHub backend (the reference implementation).
 #
-# Contract: doc/architecture/capability-adapters.md. Workflow-level rules: process
-# doc §2.16. Nothing here re-decides either; this file implements them against `gh`.
+# Contract: doc/architecture/capability-adapters.md. Workflow rules: process doc §2.16.
 #
 # Usage:
 #   tools/adapters/code-host/github.sh describe
@@ -14,17 +13,10 @@
 #   tools/adapters/code-host/github.sh pr-merged <branch> [--base <branch>]
 #   tools/adapters/code-host/github.sh default-branch
 #
-# A project binds to it with a committed `.cdd/code-host` shim that execs the copy
-# `cdd-worktree.sh install` puts in the adapter library, via $HOME so the binding
-# names no machine's checkout (ADR 0011). `bootstrap-cdd-project.sh --code-host github`
-# writes it; its core is:
-#
-#   #!/usr/bin/env bash
-#   exec "$HOME/.cdd/tools/adapters/code-host/github.sh" "$@"
-#
-# It deliberately never installs itself as a resolution-ladder RUNG, for the tracker
-# adapter's reason: the machine rung binds every repository on the machine, GitHub or
-# not. The library copy is not a rung.
+# A project binds to it with the committed `.cdd/code-host` shim that
+# `bootstrap-cdd-project.sh --code-host github` writes (ADR 0011). It never installs itself
+# as a resolution-ladder rung: the machine rung binds every repository on the machine,
+# GitHub or not.
 #
 # Exit codes (contract-wide): 0 ok, 1 operation failed, 2 usage error,
 # 3 verb unsupported by this backend, 4 not configured / auth missing.
@@ -33,23 +25,19 @@ set -euo pipefail
 
 CONTRACT_VERSION=1
 BACKEND="github"
-# `describe` is excluded from this list by the contract: it is mandatory for every
-# adapter, so declaring it would be redundant. GitHub supports the whole contract.
+# The contract excludes `describe` from this list.
 DECLARED_VERBS='["pr-create","pr-for-branch","pr-edit","pr-comments","pr-reply","pr-merged","default-branch"]'
 
 err() { printf '%s\n' "$*" >&2; }
 
-# Minimal JSON string escaping for values that come from outside this file (a branch
-# name, a URL). Escapes backslash and quote and strips control characters, which
-# cannot appear unescaped inside a JSON string.
+# Escape a value from outside this file for a JSON string: backslash and quote escaped,
+# control characters stripped.
 json_escape() {
   printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/[[:cntrl:]]//g'
 }
 
-# Argument checks publish into globals rather than printing, for the tracker adapter's
-# reason: called as `$(check ...)` their `exit 2` would kill only the command
-# substitution's subshell. Usage errors exit 2 here, BEFORE any backend contact — the
-# contract requires argument validation to precede authentication.
+# Argument checks set globals, not print: called as `$(check ...)` their `exit 2` would kill
+# only the subshell. Usage errors must exit 2 before any backend contact (contract).
 require_branch() {
   local b="${1-}"
   if [[ -z "$b" || "$b" == -* ]]; then
@@ -72,8 +60,7 @@ normalize_pr() {
   PR="${ref#\#}"
 }
 
-# Exit 4 with an actionable line rather than failing, per the contract. Never reached
-# by `describe`, which is hermetic, nor by a usage error, which has already exited 2.
+# Exit 4 per the contract. Call it only after argument checks, and never from `describe`.
 require_gh() {
   if ! command -v gh >/dev/null 2>&1; then  # posture: per-adapter
     err "the GitHub CLI (\`gh\`) is not installed or not on PATH; install it from https://cli.github.com and re-run"
@@ -86,16 +73,14 @@ require_gh() {
 }
 
 # --- describe ----------------------------------------------------------------
-# Hermetic by contract: no network, no auth, always exit 0. Every field is a constant
-# in this file — a code-host describe needs not even git.
+# Hermetic by contract: no network, no auth, always exit 0.
 verb_describe() {
   printf '{"capability":"code-host","contract":%s,"backend":"%s","verbs":%s}\n' \
     "$CONTRACT_VERSION" "$BACKEND" "$DECLARED_VERBS"
 }
 
 # --- pr-create -----------------------------------------------------------------
-# `gh pr create` prints the PR URL on stdout, not JSON, so `ref` comes from the
-# trailing path segment — the same parse as the tracker adapter's `issue-create`.
+# `gh pr create` prints the PR URL, not JSON, so `ref` is its last path segment.
 verb_pr_create() {
   local title="$1" body="$2" base="$3" out url
   local -a args=(--title "$title" --body "$body")
@@ -105,8 +90,8 @@ verb_pr_create() {
     err "could not create the GitHub pull request (no access, no pushed branch, or the request failed)"
     exit 1
   fi
-  # `|| true`: under `set -e` + `pipefail` a grep that matches nothing would abort the
-  # script at the assignment, taking the actionable message below with it.
+  # `|| true`: under `set -e` + `pipefail` a grep with no match would abort here, before
+  # the message below.
   url="$(printf '%s' "$out" | grep -oE 'https://[^[:space:]]+/pull/[0-9]+' | tail -1 || true)"
   if [[ -z "$url" ]]; then
     err "the GitHub CLI created something but printed no pull request URL; check the repository manually"
@@ -116,8 +101,7 @@ verb_pr_create() {
 }
 
 # --- pr-for-branch -------------------------------------------------------------
-# Every PR whose head is the branch, newest first (gh's own order), `[]` when none.
-# gh's `state` is OPEN/CLOSED/MERGED, so lowercasing it is the normalized value.
+# Newest first (gh's own order), `[]` when none.
 verb_pr_for_branch() {
   local branch="$1" out
   require_gh
@@ -153,14 +137,11 @@ verb_pr_edit() {
 }
 
 # --- pr-comments ---------------------------------------------------------------
-# One GraphQL call, shaped to the contract: review threads with their resolution
-# state and reply target, reviews that carry a body, and top-level comments. gh fills
-# the {owner}/{repo} placeholders from the current repository.
+# One GraphQL call. gh fills the {owner}/{repo} placeholders from the current repository.
 verb_pr_comments() {
   local pr="$1" out
   require_gh
-  # SC2016: the GraphQL variables ($owner, $repo, $pr) and the jq bindings are not
-  # shell expansions; single quotes keep them literal.
+  # SC2016: the GraphQL variables and jq bindings are not shell expansions.
   # shellcheck disable=SC2016
   if ! out="$(gh api graphql -F owner='{owner}' -F repo='{repo}' -F pr="$pr" -f query='
       query($owner: String!, $repo: String!, $pr: Int!) {
@@ -200,8 +181,8 @@ verb_pr_comments() {
 }
 
 # --- pr-reply ------------------------------------------------------------------
-# With --to, a reply in that review thread (the thread id is its first comment's REST
-# id, as pr-comments emits it); without, a top-level PR comment.
+# With --to, a reply in that review thread (its first comment's REST id, as pr-comments
+# emits it); without, a top-level PR comment.
 verb_pr_reply() {
   local pr="$1" to="$2" body="$3" out url
   require_gh
@@ -226,9 +207,9 @@ verb_pr_reply() {
 }
 
 # --- pr-merged -----------------------------------------------------------------
-# Whether the branch's MOST RECENT PR (into --base, if given) has merged. `ref`, `url`
-# and `head_sha` are present only when it has, per omit-don't-null. `head_sha` is gh's
-# `headRefOid`: the branch tip the PR merged, not a squash commit.
+# Whether the branch's MOST RECENT PR (into --base, if given) has merged. `ref`, `url` and
+# `head_sha` are present only when it has. `head_sha` is the branch tip the PR merged, not a
+# squash commit.
 verb_pr_merged() {
   local branch="$1" base="$2" line num state head url
   local -a args=(--head "$branch" --state all)
@@ -251,8 +232,8 @@ verb_pr_merged() {
 }
 
 # --- default-branch ------------------------------------------------------------
-# Local first: origin/HEAD answers on a normal clone and offline, the way git does.
-# `gh repo view` only when it is unset, where the helpers' git fallback would guess.
+# Local first: origin/HEAD answers offline on a normal clone. `gh repo view` only when it is
+# unset, where the helpers' git fallback would guess.
 verb_default_branch() {
   local ref branch=''
   if ref="$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)" && [[ -n "$ref" ]]; then
@@ -269,13 +250,12 @@ verb_default_branch() {
 }
 
 # --- dispatch -----------------------------------------------------------------
-# Dispatch happens first, before any backend work, so an unknown verb is 3 and a bad
-# argument is 2 even on a machine with no `gh` and no credentials. The conformance
-# gate's verb probe depends on exactly this ordering.
+# Before any backend work: an unknown verb must be 3 and a bad argument 2 even with no `gh`
+# and no credentials. The conformance gate depends on this order.
 VERB="${1-}"
 [[ $# -gt 0 ]] && shift
 
-# Option parsing shared by the verbs that take flags. Values land in these globals.
+# Option parsing shared by the verbs that take flags.
 OPT_TITLE='' OPT_BODY='' OPT_BASE='' OPT_TO='' HAVE_BODY=0
 parse_opts() {  # parse_opts <allowed flags, space-separated> <args>...
   local allowed=" $1 "; shift

@@ -1,31 +1,19 @@
 #!/usr/bin/env bash
-# Render-then-diff drift check between the CDD repo's own .claude/commands/,
-# .claude/agents/, .claude/hooks/, .claude/settings.json and .claude/cdd-helper-needs and
-# the template/.claude/ copies it ships.
+# Render-then-diff drift check between the CDD repo's own .claude/ (commands, agents, hooks,
+# settings.json, cdd-helper-needs) and the template/.claude/ copies it ships.
 #
-# The template is rendered via tools/bootstrap-cdd-project.sh --stage with this repo's own
-# identifier (dir "cdd"), so expected substitution drift cancels out mechanically
-# and only real divergence survives. Remaining divergence is a defect unless the file is
-# listed in scripts/command-drift-whitelist.txt (one-sided by design; command, agent and
-# hook entries match by basename). There is no finer-grained exception: this repo's additions
-# to a shipped command live in .cdd/extensions/, like a downstream project's (ADR 0020).
+# The template is rendered with this repo's own identifier (dir "cdd"), so expected
+# substitution drift cancels out. What remains is a defect unless the file is listed in
+# scripts/command-drift-whitelist.txt: whole files only, command, agent and hook entries by
+# basename. This repo's additions to a shipped command live in .cdd/extensions/ (ADR 0020).
 #
 # Also asserts:
-#   - the handoff schema block is identical, line for line, between the process doc
-#     (section 2.6) and .claude/commands/cdd-next-step.md; the template copy of
-#     cdd-next-step.md is already covered by the render-diff.
-#   - the plan-file schema block is identical between the process doc (section 2.15) and
-#     .claude/commands/cdd-plan.md, the same way. Both carry the schema, so either can
-#     drift from the other; the seam checker only pins cdd-plan.md against cdd-implement.md.
-#   - no file under template/ hardcodes this repo's handoff directory (handoffs/cdd):
-#     rendered with dir "cdd", it is indistinguishable from handoffs/<PROJECT_DIR>.
-#   - .claude/settings.json matches the rendered template/.claude/settings.json.
-#     A deliberately CDD-only settings entry needs a scripts/command-drift-whitelist.txt
-#     line (.claude/settings.json) for the whole file.
-#   - .claude/cdd-helper-needs matches the rendered template copy; a file missing on
-#     either side is drift.
-#   - both settings.json files parse as JSON (requires jq) — the template's copy
-#     is generated into every bootstrapped project, so a syntax error ships silently.
+#   - the handoff schema block is identical, line for line, between the process doc (§2.6)
+#     and .claude/commands/cdd-next-step.md; the render-diff covers the template copy.
+#   - the plan-file schema block likewise, between the process doc (§2.15) and
+#     .claude/commands/cdd-plan.md.
+#   - no file under template/ hardcodes this repo's handoff directory (handoffs/cdd).
+#   - both settings.json files parse as JSON (requires jq).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -47,8 +35,8 @@ whitelisted() {
 
 fail=0
 
-# Commands, agent definitions and hooks get the same treatment. A directory missing on one
-# side reads as empty, so every file on the other side is reported as one-sided.
+# A directory missing on one side reads as empty, so every file on the other side is reported
+# as one-sided.
 for sub in commands agents hooks; do
   repo_dir=".claude/$sub"
   rendered_dir="$TMP/render/.claude/$sub"
@@ -81,9 +69,8 @@ for sub in commands agents hooks; do
   done
 done
 
-# The shipped settings file must parse: it is generated into every bootstrapped project,
-# where a stray comma silently costs the project its permissions. It needs jq, and a
-# missing tool is a failure, never a skip (scripts/ci.sh).
+# The template's settings file is generated into every bootstrapped project, where a stray
+# comma silently costs the project its permissions. A missing jq fails, never skips.
 if ! command -v jq >/dev/null 2>&1; then
   echo "ERROR: jq is required to validate the settings JSON and is not installed" >&2
   fail=1
@@ -96,8 +83,7 @@ else
   done
 fi
 
-# The shipped settings file: same render-then-diff. A CDD-only entry needs a whitelist
-# line for the whole file.
+# The settings file: a CDD-only entry needs a whitelist line for the whole file.
 if ! whitelisted ".claude/settings.json"; then
   if ! diff -u \
       --label ".claude/settings.json" \
@@ -115,17 +101,15 @@ if ! diff -u \
   fail=1
 fi
 
-# The render above uses this repo's own dir, `cdd`, so a template line that hardcodes
-# `handoffs/cdd` where it should say `handoffs/<PROJECT_DIR>` renders identically and
-# slips past every diff. Scan the template itself for this repo's handoff directory.
+# Rendered with dir `cdd`, a hardcoded `handoffs/cdd` is indistinguishable from
+# `handoffs/<PROJECT_DIR>` and slips past every diff, so scan the template itself.
 if grep -rnE 'handoffs/cdd([^A-Za-z0-9_-]|$)' template/ >&2; then
   echo "ERROR: this repo's handoff directory (handoffs/cdd) is hardcoded in template/ (see above); use handoffs/<PROJECT_DIR>" >&2
   fail=1
 fi
 
-# Schema consistency: print a schema block whole, from its marker line (`# Task:` or
-# `# Plan:`) to the end of its fenced code block, and compare. Whole, not just its
-# headings: a placeholder line drifts as easily as a heading does.
+# Print a schema block from its marker line (`# Task:` or `# Plan:`) to the end of its fenced
+# code block. Whole, not just its headings: a placeholder line drifts as easily.
 schema_block() {  # schema_block <marker> <file>
   awk -v marker="$1" 'index($0, marker) == 1 { in_schema = 1 }
        in_schema && /^```/ { exit }
@@ -143,9 +127,7 @@ elif [[ "$doc_schema" != "$cmd_schema" ]]; then
   fail=1
 fi
 
-# Plan-file-schema consistency: the same shape, keyed on the "# Plan:" line. The seam
-# checker (check 7) pins the producer against its consumer; this pins the producer
-# against the process doc, which documents the same schema and can drift from it.
+# The seam checker pins cdd-plan.md against its consumer; this pins it against the process doc.
 doc_plan="$(schema_block '# Plan:' "$PROCESS_DOC")"
 cmd_plan="$(schema_block '# Plan:' "$REPO_CMDS/cdd-plan.md")"
 if [[ -z "$doc_plan" ]]; then

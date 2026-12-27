@@ -2,19 +2,14 @@
 # Answer-shape check for the SHIPPED code-host adapters' `pr-merged`, `pr-for-branch` and
 # `pr-edit`, offline.
 #
-# The conformance checker (adapter-conformance-check.sh) is backend-neutral: it probes
-# any adapter's describe, verb set and exit codes, and never feeds one a backend answer,
-# so it can run against a project's own adapter. Whether a shipped adapter turns its
-# backend's answer into the contract's fields is backend-specific, so it lives here, run
-# by the same adapter-conformance gate. Each adapter runs over a stub backend tool
-# (`gh`, `curl`) that returns a canned response. `pr-merged` must answer:
-#   - merged     -> merged:true, ref, url, and head_sha (the PR's head commit), which
-#                   cdd-worktree-done compares to the local branch tip before -D
-#   - not merged -> merged:false and none of those fields (omit-don't-null)
-# `pr-for-branch` must carry the PR's description as `body`, "" when the backend has none;
-# `pr-edit` must send exactly the text given, to the right method and path, and answer ref
-# and url. The stub `gh` keeps only the fields named in `--json`, as gh does, so a field the
-# adapter reads without asking for comes back missing.
+# adapter-conformance-check.sh is backend-neutral, so it can run against a project's own
+# adapter, and never feeds one a backend answer. Whether a shipped adapter turns its backend's
+# answer into the contract's fields is checked here, by the same adapter-conformance gate, over
+# stub backend tools (`gh`, `curl`) with canned responses:
+#   - `pr-merged`: merged -> merged:true, ref, url and head_sha, which cdd-worktree-done compares
+#     to the local branch tip before -D; not merged -> none of those fields (omit-don't-null)
+#   - `pr-for-branch`: the PR's description as `body`, "" when the backend has none
+#   - `pr-edit`: sends exactly the text given, to the right method and path; answers ref and url
 #
 # Usage: scripts/adapter-answers-assert.sh   (provisions and tears down its own temp tree)
 
@@ -27,8 +22,7 @@ GITLAB="$REPO_ROOT/tools/adapters/code-host/gitlab.sh"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 pass() { echo "ok: $*"; }
 
-# jq is required: the answers are read with it (and the GitLab adapter needs it). A
-# missing tool is a failure, never a skip (scripts/ci.sh).
+# A missing tool is a failure, never a skip (scripts/ci.sh).
 command -v jq >/dev/null 2>&1 || fail "jq is required and not installed"
 
 WORK="$(mktemp -d)"
@@ -36,9 +30,9 @@ trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/stub" "$WORK/home"
 SHA="5276df1e590550e01599307f95a10331f0418d15"
 
-# Stub gh: authenticated; `pr list` projects the canned list down to the --json fields,
-# then applies the --jq filter, as gh does; `api` records its method, path and raw body
-# field in $SENT and filters the canned object.
+# Stub gh: authenticated; `pr list` keeps only the fields named in --json, as gh does, so a field
+# the adapter reads without asking for comes back missing; `api` records its method, path and
+# raw body field in $SENT and filters the canned object.
 cat > "$WORK/stub/gh" <<'STUB'
 #!/usr/bin/env bash
 [[ "${1-}" == auth ]] && exit 0
@@ -72,8 +66,8 @@ jq --arg f "$fields" '[.[] | with_entries(select(.key as $k | $f | split(",") | 
   | jq -r "$filter"
 STUB
 
-# Stub curl: swallows the --config on stdin (the token), writes the canned body to the
-# -o file, prints the status code for -w. A request with a JSON file is recorded in $SENT.
+# Stub curl: swallows the --config on stdin (the token), writes the canned body to the -o file,
+# prints the status code for -w. A request with a JSON file is recorded in $SENT.
 cat > "$WORK/stub/curl" <<'STUB'
 #!/usr/bin/env bash
 cat >/dev/null
@@ -93,8 +87,8 @@ printf 200
 STUB
 chmod 755 "$WORK/stub/gh" "$WORK/stub/curl"
 
-# answer <adapter> <canned json> <verb> [args...] — runs the verb in an empty environment
-# (as the conformance checker does) over the stubs; the answer lands in $WORK/out.
+# answer <adapter> <canned json> <verb> [args...] — runs the verb over the stubs in an empty
+# environment, as the conformance checker does; the answer lands in $WORK/out.
 answer() {
   local adapter="$1" canned="$2"; shift 2
   printf '%s\n' "$canned" > "$WORK/canned.json"
