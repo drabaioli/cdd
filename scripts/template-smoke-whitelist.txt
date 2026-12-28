@@ -54,6 +54,8 @@
 <token, or none>
 <tracker>
 <command, or none>
+<command>
+<the guard's reason>
 <defect>
 <fix>
 <how>
