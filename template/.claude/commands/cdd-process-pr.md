@@ -106,8 +106,9 @@ Commit the code changes in logical groups, with messages referencing what each a
 ```bash
 git add <file>...   # only the files this session changed
 git commit -m '...'
-git push
 ```
+
+Then push with `git push -u origin HEAD`, exactly so, as a Bash call of its own, so that the allow rule matches (ADR 0038).
 
 Push **before** posting any reply (step 7 cites the pushed sha). If nothing changed (only answers or declines), there is no commit; go to step 7. If the push fails, say so in one line and do not post replies that cite a commit; print them for the user, as step 7 does when `pr-reply` is unavailable.
 
@@ -118,6 +119,8 @@ Reply **in-thread** to each processed review thread (not in a top-level PR comme
 ```bash
 "$CODE_HOST" pr-reply NUMBER --to THREAD_ID --body '...'
 ```
+
+Run each `pr-reply` as a Bash call of its own, with `$CODE_HOST` written out as its path, so that the allow rule matches (ADR 0038). Single-quote the body so the shell expands nothing in it (`'` inside it as `'\''`).
 
 If `pr-reply` is not in `describe.verbs` (or it exits 3), say so in one line and print each prepared reply, with its thread's `path:line` or "top-level", for the user to post. If a single reply fails, say which in one line and carry on.
 

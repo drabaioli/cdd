@@ -41,6 +41,8 @@
       "Bash(.cdd/code-host pr-for-branch *)",
       "Bash(.cdd/code-host pr-comments *)",
       "Bash(.cdd/code-host pr-create *)",
+      "Bash(.cdd/code-host pr-edit *)",
+      "Bash(.cdd/code-host pr-reply *)",
       "Bash(git push -u origin HEAD)",
       "WebSearch"
     ],
