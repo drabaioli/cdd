@@ -199,7 +199,7 @@ Opening a PR needs the human's yes; pushing to one already open does not (ADR 00
 
 If the verb is undeclared, exits 3 or fails, read `cdd-state get pr`. A number → say in one line that it could not be checked whether that PR is still open, quoting any adapter error, and that nothing was pushed; stop this step. Empty → there is no open PR.
 
-**Pushing**, wherever this step says to push: `git push -u origin "$(git rev-parse --abbrev-ref HEAD)"`. If it fails, say in one line that the branch was not pushed (and, with no open PR, that none was opened), quoting git's error, and stop this step; never retry another way (no `--force`).
+**Pushing**, wherever this step says to push: `git push -u origin HEAD`, exactly so. Run it, `pr-create` and `cdd-state` each as a Bash call of its own, with `$CODE_HOST` written out as its path, so that the allow rules match (ADR 0038). If the push fails, say in one line that the branch was not pushed (and, with no open PR, that none was opened), quoting git's error, and stop this step; never retry another way (no `--force`).
 
 **With no open PR**, ask. If `pr-create` is not in `describe.verbs`, print `This code host's adapter cannot open PRs.` and stop this step. Otherwise ask: **"Open a PR now? Yes pushes `<branch>` to origin."** Do not pre-show the title or body, and do not print manual PR instructions. **On no**: stop; nothing is pushed.
 

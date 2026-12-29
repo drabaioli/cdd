@@ -40,6 +40,8 @@
       "Bash(.cdd/code-host describe)",
       "Bash(.cdd/code-host pr-for-branch *)",
       "Bash(.cdd/code-host pr-comments *)",
+      "Bash(.cdd/code-host pr-create *)",
+      "Bash(git push -u origin HEAD)",
       "WebSearch"
     ],
     "deny": [
