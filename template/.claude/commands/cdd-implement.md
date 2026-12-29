@@ -35,6 +35,8 @@ Two expected cases:
 
 Anything smaller (a stale line number, a renamed file, a step that turns out to be a no-op) is your judgement call; mention it in the closing report.
 
+**Record an agreed departure.** Only when the human explicitly asks for or agrees to a departure from the plan or the requirements, at any point in this session, add a line to the plan file's `## Open questions resolved`: what the plan or requirement said, and what replaced it. Never record one you decided alone.
+
 ## 3. Implement
 
 Work the plan's `## Approach` steps in order.

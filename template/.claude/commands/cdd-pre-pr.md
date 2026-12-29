@@ -86,9 +86,8 @@ Check the requirements criterion by criterion: name any the diff does not satisf
 - **CLAUDE.md**: if build commands or top-level constraints changed. Keep it an index: do not add detail a slash command already injects into the sessions that need it.
 - **README.md**: if anything it states (quick start, layout, status, links) went stale.
 - **Roadmap** (`doc/knowledge_base/roadmap.md`):
-  1. Tick newly completed checkboxes directly.
-  2. Identify items to **add, modify, or remove** based on what was implemented. Present them to the user **before** editing; apply only on approval.
-  3. Keep every annotation to the roadmap's own "Annotation conventions": a ticked item reads like a PR title or barely more; the default is no annotation, at most one short clause for what no other artifact carries (a deferred sub-item, a caveat, a scope change). Implementation detail, rejected alternatives and reasoning go in the PR description, an ADR, or the docs.
+  1. Tick newly completed checkboxes. Propose edits to other lines the change made wrong or obsolete; apply on approval. Never propose a line for work this branch already did.
+  2. Keep every annotation to the roadmap's own "Annotation conventions": a ticked item reads like a PR title or barely more; the default is no annotation, at most one short clause for what no other artifact carries (a deferred sub-item, a caveat, a scope change). Implementation detail, rejected alternatives and reasoning go in the PR description, an ADR, or the docs.
 
 Read each relevant doc and compare it against the actual code changes. Ask before structural changes (adding doc files, restructuring a doc).
 
@@ -171,6 +170,8 @@ Below it, print one line per defect this session fixed, in the branch's changes 
 
 **Settle what is open** (ADR 0025), before step 10. Open is: every ✗ item except "Upstream drift", anything flagged in any step and not yet answered, and the entry snapshot's paths if the tree was dirty. List each with one recommendation and what happens if it is left, and ask about them together; an item the human says to leave is settled. After any fix, rerun the check runner as above and print only the checklist lines that changed. With nothing open, ask nothing. Do not go on until all are settled.
 
+**Record an accepted deviation.** Only once the human has explicitly accepted a reported deviation from the requirements, add a line to the plan file's `## Open questions resolved`: what the requirement said, and what replaced it. With no plan file, skip this; never create one.
+
 ## 10. Commit reconciliation edits
 
 Give each fix of a defect outside the task its own commit, unless step 3 already committed it or has it share one. Everything else goes in one shared commit: the fixes to the branch's own changes, the documentation edits from steps 3–8 (architecture/feature docs, CLAUDE.md, README, the coding standard, the roadmap), and step 9's fixes. Local commits only, **no push**; pushing happens, if at all, in step 11.
@@ -198,7 +199,7 @@ Opening a PR needs the human's yes; pushing to one already open does not (ADR 00
 
 If the verb is undeclared, exits 3 or fails, read `cdd-state get pr`. A number → say in one line that it could not be checked whether that PR is still open, quoting any adapter error, and that nothing was pushed; stop this step. Empty → there is no open PR.
 
-**Pushing**, wherever this step says to push: `git push -u origin "$(git rev-parse --abbrev-ref HEAD)"`. If it fails, say in one line that the branch was not pushed (and, with no open PR, that none was opened), quoting git's error, and stop this step; never retry another way (no `--force`).
+**Pushing**, wherever this step says to push: `git push -u origin HEAD`, exactly so. Run it, `pr-create` and `cdd-state` each as a Bash call of its own, with `$CODE_HOST` written out as its path, so that the allow rules match (ADR 0038). If the push fails, say in one line that the branch was not pushed (and, with no open PR, that none was opened), quoting git's error, and stop this step; never retry another way (no `--force`).
 
 **With no open PR**, ask. If `pr-create` is not in `describe.verbs`, print `This code host's adapter cannot open PRs.` and stop this step. Otherwise ask: **"Open a PR now? Yes pushes `<branch>` to origin."** Do not pre-show the title or body, and do not print manual PR instructions. **On no**: stop; nothing is pushed.
 
