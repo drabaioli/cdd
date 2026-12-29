@@ -86,9 +86,8 @@ Check the requirements criterion by criterion: name any the diff does not satisf
 - **CLAUDE.md**: if build commands or top-level constraints changed. Keep it an index: do not add detail a slash command already injects into the sessions that need it.
 - **README.md**: if anything it states (quick start, layout, status, links) went stale.
 - **Roadmap** (`doc/knowledge_base/roadmap.md`):
-  1. Tick newly completed checkboxes directly.
-  2. Identify items to **add, modify, or remove** based on what was implemented. Present them to the user **before** editing; apply only on approval.
-  3. Keep every annotation to the roadmap's own "Annotation conventions": a ticked item reads like a PR title or barely more; the default is no annotation, at most one short clause for what no other artifact carries (a deferred sub-item, a caveat, a scope change). Implementation detail, rejected alternatives and reasoning go in the PR description, an ADR, or the docs.
+  1. Tick newly completed checkboxes. Propose edits to other lines the change made wrong or obsolete; apply on approval. Never propose a line for work this branch already did.
+  2. Keep every annotation to the roadmap's own "Annotation conventions": a ticked item reads like a PR title or barely more; the default is no annotation, at most one short clause for what no other artifact carries (a deferred sub-item, a caveat, a scope change). Implementation detail, rejected alternatives and reasoning go in the PR description, an ADR, or the docs.
 
 Read each relevant doc and compare it against the actual code changes. Ask before structural changes (adding doc files, restructuring a doc).
 
@@ -170,6 +169,8 @@ Print the checklist, every item, one per line, marked ✓ or ✗. Words go only 
 Below it, print one line per defect this session fixed, in the branch's changes or outside the task, and one per call in the reviewer's `REFUSED:` section, if any, with the command and the reason. A refused call does not untick "Code review" and is not open below.
 
 **Settle what is open** (ADR 0025), before step 10. Open is: every ✗ item except "Upstream drift", anything flagged in any step and not yet answered, and the entry snapshot's paths if the tree was dirty. List each with one recommendation and what happens if it is left, and ask about them together; an item the human says to leave is settled. After any fix, rerun the check runner as above and print only the checklist lines that changed. With nothing open, ask nothing. Do not go on until all are settled.
+
+**Record an accepted deviation.** Only once the human has explicitly accepted a reported deviation from the requirements, add a line to the plan file's `## Open questions resolved`: what the requirement said, and what replaced it. With no plan file, skip this; never create one.
 
 ## 10. Commit reconciliation edits
 

@@ -86,6 +86,8 @@ Implement the change-requests and nits, applying project conventions from CLAUDE
 
 **Push back, do not blindly execute.** When a change-request is wrong, risky, or conflicts with a project constraint, do **not** implement it; prepare a short reasoned explanation for the reply in step 7.
 
+**Record an agreed departure.** Only when a change the human explicitly asked for or approved in the triage departs from the task's plan or its handoff's `## Requirements`, add a line to the plan file's `## Open questions resolved`: what the plan or requirement said, and what replaced it. The files are `<branch>.plan.md` and `<branch>.md` in `~/.cdd/handoffs/<repo>/`, where `<repo>` is the main checkout's folder name. With no plan file, skip this; never create one.
+
 For questions, prepare the answer; for discussion comments, a brief reply.
 
 **Defects outside the task** (ADR 0025). Fix one you come across when it has one clear, small fix that needs no human decision: in its own commit, with a test where one fits, named in the closing report. Report, don't fix, one that needs a decision (a design or behaviour choice, more than one reasonable fix, or a change well beyond the task's size), with one recommendation and what happens if it is left. Such a fix needs no triage approval; it is pushed with the rest once the gates it touches pass.

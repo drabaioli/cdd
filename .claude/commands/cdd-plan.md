@@ -79,7 +79,7 @@ Discard the researchers' digests: what matters goes into `## External findings`.
 
 ## 4. Settle open questions, then check against the requirements
 
-Before drafting, ask the user only the open questions whose answer shapes the plan; scope gets no confirmation of its own. Among equally good designs, draft the one that needs the least code, changing what exists where it fits.
+Before drafting, ask the user only the open questions whose answer shapes the plan; scope, including the one-PR-or-split answer in the handoff's Notes, gets no confirmation of its own. Among equally good designs, draft the one that needs the least code, changing what exists where it fits.
 
 Then check the plan you are about to present against the handoff's `## Requirements`, criterion by criterion. If the plan does not satisfy one, or you believe one is wrong, say so explicitly; never quietly redefine done.
 
@@ -124,7 +124,7 @@ Structure (`/cdd-implement` reads these section names; do not rename them):
 <what was tried and why it failed, so it is not re-explored — or "None">
 
 ## Open questions resolved
-<the handoff's deferred questions and the answers agreed here — each answer the decision, not its reasoning (ADR 0039) — plus any `## Requirements` criterion amended or dropped with the human's agreement — or "None">
+<the handoff's deferred questions and the answers agreed here — each answer the decision, not its reasoning (ADR 0039) — plus any departure from the plan or the `## Requirements` the human agreed to, then or later: what it said and what replaced it — or "None">
 
 ## Doc and roadmap edits
 <architecture/feature/CLAUDE.md edits and roadmap ticks the implementation must apply>

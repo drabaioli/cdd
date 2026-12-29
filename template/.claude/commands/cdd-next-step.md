@@ -123,7 +123,7 @@ The task is already chosen: do **not** propose candidates. In issue-driven mode 
 
 - **Overlap check**: if the prompt substantially matches an existing roadmap item (especially an unchecked one), say so and ask whether to proceed as that item (roadmap-driven) instead.
 - **Roadmap-belonging decision**: issue-driven → no roadmap item unless it is multi-PR (below) or the user asks for one. Intent-driven: substantive, evolving, or likely to be referenced later → belongs on the roadmap; a trivial throwaway → maybe not. If unclear, ask the user. Record the verdict in the handoff's Notes (§5).
-- **Multi-PR judgement** (issue-driven): the issue is multi-PR when it shows, up front, several separately shippable steps whose order is worth planning, or asks for a phase; looking likely to take two or three PRs is not enough. When it is, recommend that in one line naming the signal; the user decides, and the verdict is a new **roadmap phase**, recorded in Notes (§5):
+- **Multi-PR judgement** (issue-driven): the issue is multi-PR when it asks for a phase, or when one PR won't do (§4) and it shows, up front, several separately shippable steps whose order is worth planning; looking likely to take two or three PRs is not enough. When it is, recommend that in one line naming the signal; the user decides, and the verdict is a new **roadmap phase**, recorded in Notes (§5):
   - an intro, one task line per PR (each ending with the issue's ref, in the form `ref_pattern` matches, e.g. `#NN`, and within the 200-character cap) and a milestone; the issue keeps the detail;
   - this task adds the phase; ask whether it also does the phase's first line (adding the phase alone usually qualifies for the small-change lane, §4b);
   - if the issue asks for a convergence step first (decisions to confirm, research to finish), that step is the first line, worded so its task adds or confirms the implementation lines once the user approves the final shape; until then propose those lines only as the issue sketches them, or not at all;
@@ -139,6 +139,8 @@ Discuss with the user. Ask clarifying questions only where the answer is **cheap
 - Which existing module owns the new code.
 - Whether the work needs a new test category.
 - The task's **base branch**: the branch it is cut from and merges back into. It defaults to the branch checked out here; confirm an override only when the task stacks on another feature branch.
+
+**One task, one PR by default**, in every mode. Recommend a split only when one PR won't do: give the smallest number of PRs and why one won't do. Unrelated work stays a separate task. When the user answers one PR or split, record the answer in the handoff's Notes; on a split, this handoff covers the first PR and Notes name the rest.
 
 Defer hard, open-ended technical questions to the **plan session** (`/cdd-plan`): detailed API design, algorithm selection with real tradeoffs, subtle concurrency or lifecycle questions.
 
@@ -194,7 +196,7 @@ The prompt is a plain task spec: no standing instructions about planning, commit
 
 **On the small-change lane, omit the `## Implementation prompt` and `## Research` sections entirely**. Never rename a heading.
 
-**Notes**: deferred questions (§4), the roadmap-belonging verdict (§3-intent), and any roadmap changes the discussion surfaced (tasks to add, split, remove, or reword), as instructions to the implementing session (`/cdd-implement`, or `/cdd-small-change` on the small-change lane). **Do not edit the roadmap file in this session.**
+**Notes**: deferred questions (§4), the roadmap-belonging verdict (§3-intent), the user's one-PR-or-split answer (§4), and any roadmap changes the discussion surfaced (tasks to add, split, remove, or reword), as instructions to the implementing session (`/cdd-implement`, or `/cdd-small-change` on the small-change lane). **Do not edit the roadmap file in this session.**
 
 **Multi-PR issue** (§3-intent): Notes carry the whole phase, exact lines included. `## Roadmap reference` holds the phase's first line marked `(added by this task)` when this task also does it, else `None — adds the phase in Notes`.
 

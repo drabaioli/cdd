@@ -1,6 +1,6 @@
 # 0021: Promote a multi-PR issue to a roadmap phase; promotion closes it
 
-**Status:** Accepted
+**Status:** Accepted; amended 2026-12-29 (without a request for a phase, an issue is multi-PR only when one PR won't do, #218)
 
 ## Context
 
@@ -17,9 +17,10 @@ for it in the command.
    closes a multi-PR issue: "closed" means planned, not done. From then on the roadmap owns order
    and progress, and the issue is reference material, read through the reference on each line.
 2. **Multi-PR is a judgement, made like the lane (ADR 0006).** The session recommends in one line,
-   naming the signal — the issue lays out, up front, several separately shippable steps whose
-   order is worth planning, or asks for a phase — and the human decides. An issue merely likely
-   to take two or three PRs is not an epic.
+   naming the signal — the issue asks for a phase, or one PR won't do and it lays out, up front,
+   several separately shippable steps whose order is worth planning — and the human decides. One
+   task and one PR is the default, because users kept turning down proposed splits (#218). An
+   issue merely likely to take two or three PRs is not an epic.
 3. **Promotion is a phase of roadmap edits in the handoff.** One task line per PR, each ending with
    the issue's reference and within the 200-character cap (ADR 0005); the issue keeps the detail.
    The handoff session still never edits the roadmap (§2.2). The first task adds the phase, and the
