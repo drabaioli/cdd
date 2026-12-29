@@ -17,7 +17,7 @@ After bootstrap, the new project directory contains:
 ├── .claude/
 │   ├── cdd-baseline                          # CDD repo commit the template was rendered from
 │   ├── cdd-helper-needs                      # helper features this project's commands need; cdd-worktree warns when the install lacks one
-│   ├── settings.json                         # auto-allows sessions to read the handoff, write the plan file, run cdd-state, run read-only shell commands, push the current branch, open a PR and search the web; pre-approves fetches by the researcher only; runs the test guard on edits and the subagent shell guard on shell commands; denies reads of common secret files
+│   ├── settings.json                         # auto-allows sessions to read the handoff, write the plan file, run cdd-state, run read-only shell commands, push the current branch, open, edit and reply on PRs, and search the web; pre-approves fetches by the researcher only; runs the test guard on edits and the subagent shell guard on shell commands; denies reads of common secret files
 │   ├── agents/
 │   │   ├── cdd-researcher.md                     # web-only researcher subagent, spawned by /cdd-plan
 │   │   ├── cdd-pr-opener.md                      # read-only PR preparer subagent, spawned by /cdd-pre-pr

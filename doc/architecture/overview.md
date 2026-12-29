@@ -23,7 +23,7 @@ Changes flow process-first, template-second. A PR that touches the process doc b
 │   ├── commands/                             # this repo's slash commands
 │   ├── agents/                               # this repo's subagent definitions (cdd-researcher, spawned by /cdd-plan; cdd-pr-opener and cdd-reviewer, spawned by /cdd-pre-pr)
 │   ├── hooks/                                # cdd-test-guard.sh and cdd-pr-opener-guard.sh (identical to the template's), wired in settings.json
-│   └── settings.json                         # auto-allows sessions to read the handoff, run the cdd-state helper, run read-only shell commands, push the current branch, open a PR and search the web; pre-approves fetches by the researcher only; runs the test guard on edits and the subagent shell guard on shell commands; denies reads of common secret files
+│   └── settings.json                         # auto-allows sessions to read the handoff, run the cdd-state helper, run read-only shell commands, push the current branch, open, edit and reply on PRs, and search the web; pre-approves fetches by the researcher only; runs the test guard on edits and the subagent shell guard on shell commands; denies reads of common secret files
 ├── .github/
 │   └── workflows/                            # CI (template-smoke; Ubuntu + macOS, delegates to scripts/ci.sh) + install-deps (path-filtered installer test)
 ├── demo/                                     # filled-in seed + create/teardown automation (third artifact)

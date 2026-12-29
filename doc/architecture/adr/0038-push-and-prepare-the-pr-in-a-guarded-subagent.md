@@ -1,6 +1,6 @@
 # 0038: Push and prepare the PR in a guarded subagent
 
-**Status:** Accepted; partially superseded by [0040](0040-ask-again-at-pr-open-only-when-an-issue-stays-open.md) (the second ask only when a recorded issue would stay open); amended by [0049](0049-update-an-open-pr-without-asking.md) (an open PR is pushed to without asking); amended 2026-12-29 (the push and `pr-create` are allowed in the shipped settings)
+**Status:** Accepted; partially superseded by [0040](0040-ask-again-at-pr-open-only-when-an-issue-stays-open.md) (the second ask only when a recorded issue would stay open); amended by [0049](0049-update-an-open-pr-without-asking.md) (an open PR is pushed to without asking); amended 2026-12-29 (the push, `pr-create`, `pr-edit` and `pr-reply` are allowed in the shipped settings)
 
 ## Context
 
@@ -36,10 +36,12 @@
 4. **A project without the agent** (not yet upgraded) fails the spawn: the session skips opening
    the PR, points at `/cdd-retrofit`, and never prepares it itself. No file pre-check: the failed
    spawn is the check, and also sees an agent defined outside the project.
-5. **The shipped settings allow the push and `pr-create`**, because auto mode blocked them after
-   the PR had been approved. The push is allowed only as `git push -u origin HEAD`, so any other
-   form, `--force` included, is still checked. The session runs each as a call of its own: a
-   compound command runs unprompted only when every part of it is allowed.
+5. **The shipped settings allow the push, `pr-create`, `pr-edit` and `pr-reply`**, because auto
+   mode blocked the first two after the PR had been approved, and the other two are the writes
+   `/cdd-pre-pr` and `/cdd-process-pr` make to an open PR. The push is allowed only as
+   `git push -u origin HEAD`, so any other form, `--force` included, is still checked. The
+   session runs each as a call of its own: a compound command runs unprompted only when every
+   part of it is allowed.
 
 ## Rejected alternatives
 
@@ -61,7 +63,9 @@
   `agent_type` set to the agent's name, as it does for the researcher's fetches (ADR 0015).
 - The allow rules hold in every session and on every branch, the default branch included, so the
   yes to opening the PR rests on the command's instructions, with no permission prompt behind it.
-  Auto mode's own checks do not run on the two commands. A code-host adapter outside `.cdd/` is
+  Auto mode's own checks do not run on the four commands. A code-host adapter outside `.cdd/` is
   not covered.
+- `pr-edit` and `pr-reply` are allowed for any PR number, so no prompt would catch a wrong edit
+  or reply.
 - Every Bash call in every session now runs the hook; for anything but the opener it exits at
   once.
