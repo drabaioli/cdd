@@ -3,16 +3,16 @@
 # CDD commands (process doc §2.19, ADR 0051). Mechanics: doc/architecture/shell-helpers.md.
 #
 # Usage:
-#   cdd-ext add <owner>/<repo>@<commit>    show a GitHub package, have Claude review it, ask, install
-#   cdd-ext update <name> [<commit>]       the same for a newer (or named) commit, with the diff
-#   cdd-ext remove <name>                  uninstall it from this machine
-#   cdd-ext enable <name> [--global]       switch it on in this project, or in every project
-#   cdd-ext disable <name> [--global]      switch it off (a project's switch beats the global one)
-#   cdd-ext import <name>                  copy it into this project, for the team to commit
-#   cdd-ext order [--global] [<name>...]   run your packages in this order; no names: alphabetical
-#   cdd-ext list                           every package, its source and whether it runs here
-#   cdd-ext files <command>                the package files <command> follows, one
-#                                          `<adopted|personal> <path>` line each, in order
+#   cdd-extensions add <owner>/<repo>@<commit>    show a GitHub package, have Claude review it, ask, install
+#   cdd-extensions update <name> [<commit>]       the same for a newer (or named) commit, with the diff
+#   cdd-extensions remove <name>                  uninstall it from this machine
+#   cdd-extensions enable <name> [--global]       switch it on in this project, or in every project
+#   cdd-extensions disable <name> [--global]      switch it off (a project's switch beats the global one)
+#   cdd-extensions import <name>                  copy it into this project, for the team to commit
+#   cdd-extensions order [--global] [<name>...]   run your packages in this order; no names: alphabetical
+#   cdd-extensions list                           every package, its source and whether it runs here
+#   cdd-extensions files <command>                the package files <command> follows, one
+#                                                 `<adopted|personal> <path>` line each, in order
 #
 # A package is a GitHub repo of plain text files with at least one cdd-<command>.md at its
 # root. Its name is the repo's, without a leading `cdd-ext-`. <commit> is a full 40-digit SHA.
@@ -30,7 +30,7 @@ SHA_RE='^[0-9a-f]{40}$'
 MAX_BYTES=102400
 WORK=""
 
-die() { echo "cdd-ext: $*" >&2; exit 1; }
+die() { echo "cdd-extensions: $*" >&2; exit 1; }
 
 usage() {
   sed -n '/^# Usage:/,/^# root\./p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
@@ -232,7 +232,7 @@ cmd_add() {
   name="${repo#*/}"
   name="${name#cdd-ext-}"
   check_name "$name"
-  [[ ! -e "$EXT_DIR/$name" ]] || die "$name is already installed ($(cat "$EXT_DIR/$name/.cdd-source")); use: cdd-ext update $name"
+  [[ ! -e "$EXT_DIR/$name" ]] || die "$name is already installed ($(cat "$EXT_DIR/$name/.cdd-source")); use: cdd-extensions update $name"
 
   make_work_dir
   fetch_repo "$repo"
@@ -247,7 +247,7 @@ cmd_add() {
   confirm "Install $name at $sha?" || { echo "Nothing installed."; return 1; }
   printf '%s@%s\n' "$repo" "$sha" > "$WORK/new/.cdd-source" || die "could not record the source."
   mv "$WORK/new" "$EXT_DIR/$name" || die "could not install $name."
-  echo "Installed $name, switched off. Switch it on with: cdd-ext enable $name (this project) or cdd-ext enable $name --global"
+  echo "Installed $name, switched off. Switch it on with: cdd-extensions enable $name (this project) or cdd-extensions enable $name --global"
 }
 
 cmd_update() {
@@ -291,7 +291,7 @@ cmd_update() {
     mv "$WORK/old" "$EXT_DIR/$name"
     die "could not update $name; the installed version is unchanged."
   fi
-  echo "Updated $name to $sha. A project's adopted copy changes only with: cdd-ext import $name"
+  echo "Updated $name to $sha. A project's adopted copy changes only with: cdd-extensions import $name"
 }
 
 cmd_remove() {
@@ -327,7 +327,7 @@ switch() {
   done
   [[ -n "$name" ]] || usage_error
   check_name "$name"
-  [[ "$value" == false || -d "$EXT_DIR/$name" ]] || die "$name is not installed; use: cdd-ext add <owner>/<repo>@<commit>"
+  [[ "$value" == false || -d "$EXT_DIR/$name" ]] || die "$name is not installed; use: cdd-extensions add <owner>/<repo>@<commit>"
   [[ "$scope" == --global || -n "$(project_top)" ]] || die "not in a git repository; use --global, or run it in a project."
   git config "$scope" "cdd.ext-$name" "$value" || exit 1
   if [[ "$value" == true ]]; then echo "$name is on in $where."; else echo "$name is off in $where."; fi
@@ -349,7 +349,7 @@ cmd_import() {
   local name="${1:-}" top rel dirty
   [[ $# -eq 1 ]] || usage_error
   check_name "$name"
-  [[ -d "$EXT_DIR/$name" ]] || die "$name is not installed; use: cdd-ext add <owner>/<repo>@<commit>"
+  [[ -d "$EXT_DIR/$name" ]] || die "$name is not installed; use: cdd-extensions add <owner>/<repo>@<commit>"
   top="$(project_top)"
   [[ -n "$top" ]] || die "not in a git repository."
   rel=".cdd/extensions/$name"
@@ -421,7 +421,7 @@ main() {
     add|update|remove|enable|disable|import|order|list|files) ;;
     *) usage_error ;;
   esac
-  cdd-require cdd-ext bash git jq || return 4
+  cdd-require cdd-extensions bash git jq || return 4
   case "$verb" in
     enable)  switch true "$@" ;;
     disable) switch false "$@" ;;

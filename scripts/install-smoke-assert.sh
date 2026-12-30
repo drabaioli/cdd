@@ -75,11 +75,11 @@ markers=$(grep -cF "CDD state helper (managed by cdd-state.sh install) BEGIN" "$
 [[ "$markers" -eq 1 ]] || fail "cdd-worktree.sh install: expected one cdd-state marker block in .bashrc, found $markers"
 pass "cdd-worktree.sh install alone installs cdd-state (helper, shim, rc block) (issue #150)"
 
-EXT_DEST="$FAKE_HOME/.cdd/tools/cdd-ext.sh"
-[[ -f "$EXT_DEST" && -x "$EXT_DEST" ]] || fail "cdd-worktree.sh install did not install cdd-ext.sh to $EXT_DEST"
-[[ -f "$FAKE_HOME/.local/bin/cdd-ext" && -x "$FAKE_HOME/.local/bin/cdd-ext" ]] \
-  || fail "cdd-worktree.sh install did not write the cdd-ext PATH shim"
-pass "cdd-worktree.sh install installs cdd-ext (script and shim)"
+EXT_DEST="$FAKE_HOME/.cdd/tools/cdd-extensions.sh"
+[[ -f "$EXT_DEST" && -x "$EXT_DEST" ]] || fail "cdd-worktree.sh install did not install cdd-extensions.sh to $EXT_DEST"
+[[ -f "$FAKE_HOME/.local/bin/cdd-extensions" && -x "$FAKE_HOME/.local/bin/cdd-extensions" ]] \
+  || fail "cdd-worktree.sh install did not write the cdd-extensions PATH shim"
+pass "cdd-worktree.sh install installs cdd-extensions (script and shim)"
 
 [[ -d "$FAKE_HOME/.cdd/handoffs" ]] || fail "handoff root ~/.cdd/handoffs not created"
 pass "handoff root created"
@@ -139,10 +139,10 @@ env -i HOME="$FAKE_HOME" PATH="$FAKE_HOME/.local/bin:$PROBE_SYS_PATH" \
 pass "cdd-worktree-list shim resolves and dispatches non-interactively"
 
 ext_out="$(env -i HOME="$FAKE_HOME" PATH="$FAKE_HOME/.local/bin:$PROBE_SYS_PATH" \
-  "${NOSHELLRC[@]}" -c 'cdd-ext files cdd-plan' </dev/null 2>&1)" \
-  || fail "cdd-ext shim did not resolve/run in a non-interactive shell; got: $ext_out"
-[[ -z "$ext_out" ]] || fail "cdd-ext files with no package installed printed: $ext_out"
-pass "cdd-ext shim resolves and runs non-interactively"
+  "${NOSHELLRC[@]}" -c 'cdd-extensions files cdd-plan' </dev/null 2>&1)" \
+  || fail "cdd-extensions shim did not resolve/run in a non-interactive shell; got: $ext_out"
+[[ -z "$ext_out" ]] || fail "cdd-extensions files with no package installed printed: $ext_out"
+pass "cdd-extensions shim resolves and runs non-interactively"
 
 # The cwd-changing commands (cdd-worktree, -resume, -done) must FAIL LOUDLY via the shim, not
 # dispatch into a subshell whose `cd` can't reach the caller. cdd-worktree-done's shim exits
@@ -281,9 +281,9 @@ probe_shim_guard() {  # probe_shim_guard <shim> <helper, relative to HOME> <rm|b
 }
 
 # Read-only subcommands, so a regressed guard can do no damage on its way to failing.
-guard_out="$(probe_shim_guard cdd-ext .cdd/tools/cdd-ext.sh rm list)"
+guard_out="$(probe_shim_guard cdd-extensions .cdd/tools/cdd-extensions.sh rm list)"
 { grep -qF "STATUS:127" <<<"$guard_out" && grep -qF "reinstall" <<<"$guard_out"; } \
-  || fail "cdd-ext shim (missing script) must exit 127 with a reinstall hint; got: $guard_out"
+  || fail "cdd-extensions shim (missing script) must exit 127 with a reinstall hint; got: $guard_out"
 for probe in "cdd-worktree-list|.cdd/tools/cdd-worktree.sh|" \
              "cdd-state|.cdd/tools/cdd-state.sh|stages"; do
   IFS='|' read -r shim_name shim_rel shim_arg <<<"$probe"

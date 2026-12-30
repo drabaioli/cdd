@@ -38,7 +38,7 @@ CHECKS=(
   "heuristic|the lane eligibility heuristic is stated verbatim everywhere"
   "code-host-callers|the commands routed through the code host still name the verbs they call"
   "retrofit-record|cdd-retrofit leaves its branch a task record and recommends cdd-worktree-done"
-  "extension-points|every shipped command reads its project extension and asks cdd-ext for its packages, the four that run gates read the check runner from CLAUDE.md, and this repo's extension headings name real steps"
+  "extension-points|every shipped command reads its project extension and asks cdd-extensions for its packages, the four that run gates read the check runner from CLAUDE.md, and this repo's extension headings name real steps"
   "check-count|the seam-check count stated in prose matches this registry"
 )
 
@@ -318,7 +318,7 @@ check_retrofit_record() {
 # --- Check: command extension points -------------------------------------------
 # A project extends a shipped command instead of editing it (ADR 0020). A command with no
 # extension file behaves the same either way, so nothing else would notice a dropped seam:
-#   (a) every shipped command names its own extension file and asks `cdd-ext files` for its own
+#   (a) every shipped command names its own extension file and asks `cdd-extensions files` for its own
 #       packages (ADR 0051), and none carries the old `<check runner command>` placeholder
 #       (that would declare the runner twice);
 #   (b) the four gate-running commands name the runner CLAUDE.md declares;
@@ -333,8 +333,8 @@ check_extension_points() {
       || note "extension point missing: $f no longer reads .cdd/extensions/$(basename "$f")"
     # SC2016: the backticks are literal markdown.
     # shellcheck disable=SC2016
-    grep -qF -- "\`cdd-ext files $(basename "$f" .md)\`" "$f" \
-      || note "package query missing: $f no longer runs cdd-ext files $(basename "$f" .md)"
+    grep -qF -- "\`cdd-extensions files $(basename "$f" .md)\`" "$f" \
+      || note "package query missing: $f no longer runs cdd-extensions files $(basename "$f" .md)"
     if grep -qF -- '<check runner command>' "$f"; then
       note "runner declared twice: $f carries <check runner command> again instead of reading the runner CLAUDE.md declares"
     fi

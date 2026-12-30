@@ -282,8 +282,8 @@ expect_fail "check 12 catches a command that stopped reading its extension" \
 
 # A template command that stops asking for its packages, or asks for another command's.
 fresh_sandbox
-sandbox_sed 's#cdd-ext files cdd-plan#cdd-ext files cdd-implement#g' template/.claude/commands/cdd-plan.md
-grep -qF 'cdd-ext files cdd-plan' "$SANDBOX/template/.claude/commands/cdd-plan.md" \
+sandbox_sed 's#cdd-extensions files cdd-plan#cdd-extensions files cdd-implement#g' template/.claude/commands/cdd-plan.md
+grep -qF 'cdd-extensions files cdd-plan' "$SANDBOX/template/.claude/commands/cdd-plan.md" \
   && fail "check 12 setup: cdd-plan.md still asks for its own packages after mutation"
 expect_fail "check 12 catches a command that stopped asking for its packages" \
   "package query missing: template/.claude/commands/cdd-plan.md"

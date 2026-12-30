@@ -104,7 +104,7 @@ CDD ships ten slash commands, all prefixed `cdd-` so they autocomplete as a grou
 | `/cdd‑retrofit` | Install or upgrade CDD in an existing project. |
 | `/cdd‑quick‑create` | Produce a one-off self-contained deliverable (script + README), no project substrate. |
 
-`cdd-worktree` (and its companions `cdd-worktree-done`, `cdd-worktree-list`, `cdd-worktree-resume`, `cdd-worktree-gc`, and `cdd-retrofit-at-stop`) is a **shell helper**, not a slash command. It ships with the task-state helper `cdd-state` and with `cdd-ext` ([extension packages](#extension-packages)) as the CDD helpers — project-independent scripts, a machine-global toolchain dependency like `git` or `gh` — that you install once, with one command, and that then work in every CDD project. From a CDD repo checkout: `tools/cdd-worktree.sh install`. On a fresh machine with only a downstream project (no CDD repo), fetch the one script and let `update` install everything:
+`cdd-worktree` (and its companions `cdd-worktree-done`, `cdd-worktree-list`, `cdd-worktree-resume`, `cdd-worktree-gc`, and `cdd-retrofit-at-stop`) is a **shell helper**, not a slash command. It ships with the task-state helper `cdd-state` and with `cdd-extensions` ([extension packages](#extension-packages)) as the CDD helpers — project-independent scripts, a machine-global toolchain dependency like `git` or `gh` — that you install once, with one command, and that then work in every CDD project. From a CDD repo checkout: `tools/cdd-worktree.sh install`. On a fresh machine with only a downstream project (no CDD repo), fetch the one script and let `update` install everything:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/drabaioli/cdd/main/tools/cdd-worktree.sh \
@@ -118,16 +118,16 @@ Either form wires `~/.bashrc` and `~/.zshrc` (idempotent); open a new shell afte
 
 ### Extension packages
 
-`cdd-ext`, installed with the helpers, adds steps other people have written to the CDD commands: a diagram of each plan, say, or an alert on your phone when one is ready. A package is a GitHub repo, pinned to a full commit SHA:
+`cdd-extensions`, installed with the helpers, adds steps other people have written to the CDD commands: a diagram of each plan, say, or an alert on your phone when one is ready. A package is a GitHub repo, pinned to a full commit SHA:
 
 ```bash
-cdd-ext add <owner>/<repo>@<commit>   # shows it, has Claude review it, then asks
-cdd-ext enable <name> --global        # run it for you in every project (without --global: this one)
-cdd-ext import <name>                 # or copy it into this project, for the team to review and commit
-cdd-ext list                          # what is installed, and what runs here
+cdd-extensions add <owner>/<repo>@<commit>   # shows it, has Claude review it, then asks
+cdd-extensions enable <name> --global        # run it for you in every project (without --global: this one)
+cdd-extensions import <name>                 # or copy it into this project, for the team to review and commit
+cdd-extensions list                          # what is installed, and what runs here
 ```
 
-`cdd-ext --help` lists the rest. **A package runs with your Claude session's permissions, and the review is only advice: install what you trust.** How packages behave: process doc §2.19.
+`cdd-extensions --help` lists the rest. **A package runs with your Claude session's permissions, and the review is only advice: install what you trust.** How packages behave: process doc §2.19.
 
 ## Questions?
 

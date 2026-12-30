@@ -138,7 +138,7 @@ The helpers also hold one invariant, which prevents losing in-flight work and ac
 
 A second, equally project-independent helper, `cdd-state` (`tools/cdd-state.sh`), manages the per-task state record (§2.13). Its own contract is `seed` / `set` plus the `<branch>.state.json` layout, and a read-only `list --json` for other tools. The worktree helper only *deletes* the record.
 
-A third, `cdd-ext` (`tools/cdd-ext.sh`), manages extension packages (§2.19): it installs one from GitHub after showing it and asking, switches it on for every project or one, sets the order, copies one into a project, and tells a command which package files to follow. Its contract with projects is that last query, plus the layout of `.cdd/extensions/`. The worktree helper's install brings it along.
+A third, `cdd-extensions` (`tools/cdd-extensions.sh`), manages extension packages (§2.19): it installs one from GitHub after showing it and asking, switches it on for every project or one, sets the order, copies one into a project, and tells a command which package files to follow. Its contract with projects is that last query, plus the layout of `.cdd/extensions/`. The worktree helper's install brings it along.
 
 The helpers check for their required tools at install and before each command changes anything (§2.18).
 
@@ -331,7 +331,7 @@ A project never edits a shipped command, because every such edit turns the next 
 
 - **Declarations**: facts a command needs, namely the check runner (§2.14), the code review scope (the changed files `/cdd-pre-pr` reviews when not every one) and the commit conventions the sessions' commits follow (§2.11). They live in `CLAUDE.md`, which every session reads. A placeholder left unfilled declares nothing, and the command falls back to its default: each gate `CLAUDE.md` lists, run in turn; every changed source file reviewed; the repo's recent history.
 - **Extensions**: steps a project adds to one command, in `.cdd/extensions/<command>.md`: one file per shipped lifecycle command (§2.7), at a fixed path matched by the command's name, outside `.claude/commands/` so it never registers as a command of its own. Each such command reads its file first; with none it behaves exactly as it would without the mechanism.
-- **Extension packages**: the same kind of file, shared as a GitHub repo and installed with `cdd-ext` (§2.8). A project **adopts** one by committing a copy under `.cdd/extensions/<name>/`, which records its source and commit; a user switches one on for themselves as a **personal** package, in every project or one.
+- **Extension packages**: the same kind of file, shared as a GitHub repo and installed with `cdd-extensions` (§2.8). A project **adopts** one by committing a copy under `.cdd/extensions/<name>/`, which records its source and commit; a user switches one on for themselves as a **personal** package, in every project or one.
 
 A command follows the project's own file, then adopted packages, then personal ones. The command outranks them all, and none overrides one before it. Within a layer packages run alphabetically, unless the user (personal) or the project (adopted) set another order. A personal package acts only outside the project: the user's screen, phone or own tools, never the repo, the task's files or the PR. It runs in unattended sessions too, and a missing one is skipped silently.
 
@@ -339,7 +339,7 @@ An extension, packaged or not, **only adds**. Each addition sits under a heading
 
 It is not a capability (§2.16): Markdown a session reads, never an executable a script resolves, with no ladder and nothing substituted, so the replace-versus-mirror rule does not apply. No script enforces "only adds"; the safeguard for the project's own file and for adopted packages is that they are committed and reviewed like any other file.
 
-A personal package has no such review, so `cdd-ext` pins it to a commit and, before installing or updating it, shows its content or diff and the findings of a Claude review that runs without tools, then asks. The review is advice: it can miss things, and a malicious package can try to fool it. **"Acts only outside the project" is an instruction to Claude, not enforcement: a package runs with the session's permissions, and choosing one is the user's responsibility.**
+A personal package has no such review, so `cdd-extensions` pins it to a commit and, before installing or updating it, shows its content or diff and the findings of a Claude review that runs without tools, then asks. The review is advice: it can miss things, and a malicious package can try to fool it. **"Acts only outside the project" is an instruction to Claude, not enforcement: a package runs with the session's permissions, and choosing one is the user's responsibility.**
 
 Reasoning: `doc/architecture/adr/0020-extend-commands-through-project-owned-extensions.md` and, for packages, `doc/architecture/adr/0051-share-command-extensions-as-packages.md`.
 

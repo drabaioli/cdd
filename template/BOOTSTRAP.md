@@ -110,7 +110,7 @@ The script will:
 
 ## After bootstrap
 
-1. **Install the shared helpers (one-time, project-independent).** Three scripts — the worktree helper, the task-state helper and `cdd-ext` for extension packages — installed by one command. If you haven't installed them for an earlier CDD project, install them once. If you have the CDD repo checked out:
+1. **Install the shared helpers (one-time, project-independent).** Three scripts — the worktree helper, the task-state helper and `cdd-extensions` for extension packages — installed by one command. If you haven't installed them for an earlier CDD project, install them once. If you have the CDD repo checked out:
 
    ```bash
    ./tools/cdd-worktree.sh install
@@ -147,7 +147,7 @@ A few things you'll want to add or change as the project takes shape:
 - **A coding standard** under `doc/knowledge_base/`, referenced from `CLAUDE.md`. The template does not ship one and does not reserve a row for one in `CLAUDE.md`'s Key references table; add the row when you add the standard.
 - **Decision records** as ADRs under `doc/architecture/adr/` as you make significant structural, design or tooling choices; `doc/index.md` says when to write a new one and when to amend.
 - **Build and test commands** in `CLAUDE.md`'s Build & test only. Replace the `<build command>`-style placeholders with the actual commands; its check-runner line is the runner's one declaration, which CDD's commands read.
-- **A project step for a CDD command** in `.cdd/extensions/<command>.md`, never in the shipped command file (`CLAUDE.md`'s Workflow section says how, and how to install a shared one with `cdd-ext`).
+- **A project step for a CDD command** in `.cdd/extensions/<command>.md`, never in the shipped command file (`CLAUDE.md`'s Workflow section says how, and how to install a shared one with `cdd-extensions`).
 - **Remote name**: the worktree helper assumes the remote is named `origin`. It takes the default branch from the code-host binding (`.cdd/code-host`) when one is bound and answers, else from `origin`'s HEAD (falling back to `main`), so repos whose default branch is `master` work unchanged; a differently-named remote requires editing the shared helper at `~/.cdd/tools/cdd-worktree.sh`.
 
 ## Required CLI tools

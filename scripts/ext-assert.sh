@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Contract for `cdd-ext`, the extension packages (process doc §2.19, ADR 0051), offline: what
+# Contract for `cdd-extensions`, the extension packages (process doc §2.19, ADR 0051), offline: what
 # `add` refuses, that content and findings come before the question and nothing happens
 # without a yes, `update`, the switches, the order, adoption by copy, and what `files` tells
 # a command to follow.
@@ -59,12 +59,12 @@ EOF
 chmod +x "$WORK/bin/claude"
 export PATH="$WORK/bin:$PATH"
 
-# ext <dir> <stdin> <args>...: run cdd-ext there; sets OUT (both streams) and RC.
+# ext <dir> <stdin> <args>...: run cdd-extensions there; sets OUT (both streams) and RC.
 ext() {
   local dir="$1" input="$2"
   shift 2
   RC=0
-  OUT="$(cd "$dir" && printf '%s' "$input" | bash "$REPO_ROOT/tools/cdd-ext.sh" "$@" 2>&1)" || RC=$?
+  OUT="$(cd "$dir" && printf '%s' "$input" | bash "$REPO_ROOT/tools/cdd-extensions.sh" "$@" 2>&1)" || RC=$?
 }
 has() { grep -qF -- "$1" <<<"$OUT" || fail "$2; expected '$1' in: $OUT"; }
 line_of() { awk -v t="$1" 'index($0, t) { print NR; exit }' <<<"$OUT"; }
@@ -196,7 +196,7 @@ cmp -s "$SRC/cdd-plan.md" "$EXTS/diagram/cdd-plan.md" || fail "the installed fil
 [[ "$(ls -A "$EXTS")" == diagram ]] || fail "add left temporary files: $(ls -A "$EXTS")"
 ext "$WORK/plain" $'y\n' add "acme/cdd-ext-diagram@$V1"
 (( RC != 0 )) || fail "add of an installed package was accepted"
-has "cdd-ext update diagram" "add of an installed package did not point at update"
+has "cdd-extensions update diagram" "add of an installed package did not point at update"
 pass "add shows every file and hidden character, then the findings, then asks; only a yes installs"
 
 # --- 3. the review call -----------------------------------------------------------
@@ -327,7 +327,7 @@ order_is adopted "a1 ab good" "the adopted default order"
 printf '# the team order\ngood  # first\nab\n' > "$P/.cdd/extensions/order"
 order_is adopted "good ab a1" "the committed order file"
 order_is personal "diagram a-b" "the committed order file changed the personal order"
-pass "alphabetical by default; cdd-ext order and the committed order file each order their own layer"
+pass "alphabetical by default; cdd-extensions order and the committed order file each order their own layer"
 
 # --- 8. missing and removed packages ---------------------------------------------------
 rm -rf "$EXTS/a-b"

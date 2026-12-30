@@ -406,7 +406,7 @@ Location: $TARGET_ABS
 Next steps:
 
   1. One-time, if you haven't already: install the shared CDD helpers (cdd-worktree,
-     cdd-state, cdd-ext and the adapter library), then open a new shell. After that, \`cdd-worktree <branch>\` works in every CDD project.
+     cdd-state, cdd-extensions and the adapter library), then open a new shell. After that, \`cdd-worktree <branch>\` works in every CDD project.
 
        ${SCRIPT_DIR}/cdd-worktree.sh install
 

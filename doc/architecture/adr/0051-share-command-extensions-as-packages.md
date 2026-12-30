@@ -20,7 +20,7 @@
 3. **Personal packages act only outside the project** (the user's screen, phone or own tools),
    which answers 0020's objection. A name both adopted and personal runs only the adopted copy.
    They run unattended too, and a missing one is skipped silently.
-4. **A project adopts by copying.** `cdd-ext import` puts ordinary files in `.cdd/extensions/<name>/`
+4. **A project adopts by copying.** `cdd-extensions import` puts ordinary files in `.cdd/extensions/<name>/`
    with their source and commit, so the team reviews them in a PR and needs no install.
 5. **Pinned to a commit that a branch or tag of the named repo contains.** GitHub also serves
    commits that exist only in a fork "from the parent repository"
@@ -34,11 +34,11 @@
    agent skills."
    (<https://blog.trailofbits.com/2026/06/03/the-sorry-state-of-skill-distribution/>). Choosing a
    package is the user's responsibility.
-8. **Order:** alphabetical within a layer. `cdd-ext order` changes it for personal packages, per
+8. **Order:** alphabetical within a layer. `cdd-extensions order` changes it for personal packages, per
    project or everywhere; a committed `.cdd/extensions/order` does for adopted ones, so that it is
    the same for the whole team.
 9. **Commands degrade safely.** Each still reads the project's own file directly and asks
-   `cdd-ext files` only for packages; without the helper, adopted packages still run by name.
+   `cdd-extensions files` only for packages; without the helper, adopted packages still run by name.
    The shipped settings pre-approve listing and reading packages, never installing or enabling.
 
 All sources accessed 2026-12-30.
