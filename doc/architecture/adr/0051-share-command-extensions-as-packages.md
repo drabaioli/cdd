@@ -25,6 +25,8 @@
 5. **Pinned to a commit that a branch or tag of the named repo contains.** GitHub also serves
    commits that exist only in a fork "from the parent repository"
    (<https://chainguard.dev/unchained/what-the-fork-imposter-commits-in-github-actions-and-ci-cd>).
+   A switch belongs to the repo it was made for: `remove` cannot reach the switches of other
+   projects, so another owner's package of the same name stays off until enabled.
 6. **Seen, then agreed.** `add` and `update` show everything (for `update`, the diff), then Claude's
    findings, then ask. What cannot be shown whole is refused: non-text files, symlinks, submodules,
    over 100 kB. Hidden characters are written out.

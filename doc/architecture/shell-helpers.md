@@ -292,21 +292,21 @@ Pinned by `scripts/retrofit-at-stop-assert.sh`.
 | ---- | ----- |
 | Installed package | `~/.cdd/extensions/<name>/`, its source in `.cdd-source` as one line, `<owner>/<repo>@<sha>` |
 | Adopted package | `<project>/.cdd/extensions/<name>/`, the same files, committed |
-| Switch | git config `cdd.ext-<name>`, local over global, so a clone's worktrees share it |
+| Switch | git config `cdd.ext-<name>`: the `<owner>/<repo>` it is on for, or `off`; local over global, so a clone's worktrees share it |
 | Personal order | git config `cdd.extOrder`, names separated by spaces, local over global |
 | Adopted order | `<project>/.cdd/extensions/order`, one name per line, `#` comments, edited by hand |
 
-`<name>` is the repo's name without a leading `cdd-ext-`, and must match `^[a-z0-9][a-z0-9-]*$`, because git config variable names allow little else.
+`<name>` is the repo's name without a leading `cdd-ext-`, and must match `^[a-z0-9][a-z0-9-]*$`, because git config variable names allow little else; `order` is reserved for the adopted order file.
 
 **Fetch.** `add` and `update` make a full bare clone. A shallow fetch of the SHA would accept a fork's commit, `--filter` may fetch a missing commit on demand, and `--mirror` brings in `refs/pull/*`. The SHA must be a commit that `for-each-ref --contains` finds on a branch or tag.
 
-**Checks.** From `ls-tree`: regular files only, names in `[A-Za-z0-9._/-]` with no `.`, `..`, `.git` or `.cdd-source` component, no two names equal ignoring case, at most 100 kB in all, and at least one `cdd-*.md` at the root. Files are read with `cat-file blob`, never `git archive`, whose attributes can hide or alter them. A file is text if `jq` reproduces it byte for byte. What is shown, and the review's output, passes through a filter that writes control, bidirectional, zero-width and similar characters as `<U+...>`.
+**Checks.** From `ls-tree`: regular files only, names in `[A-Za-z0-9._/-]` with no `.`, `..`, `.git` or `.cdd-source` component, no two names equal ignoring case, at most 100 kB in all, and at least one `cdd-*.md` at the root. Files are read with `cat-file blob`, never `git archive`, whose attributes can hide or alter them. A file is text if `jq` reproduces it byte for byte. What is shown, and the review's output, passes through a filter that writes control, bidirectional, zero-width, blank and similar characters as `<U+...>`.
 
 **Review.** One `claude -p` call on Sonnet with the whole package (and the diff, on `update`) on stdin, run from an empty directory: `--tools ""` and `--disallowedTools "mcp__*"` leave it no tool, `--safe-mode` drops the user's own `CLAUDE.md`, hooks and plugins while keeping their login. Any failure, including a `claude` too old for these flags, prints `Not reviewed: <reason>` and goes on to the question. Only `y` or `yes` installs; end of input is a no.
 
 **Install.** Everything is staged in `~/.cdd/extensions/.tmp.*`, so installing is a rename and a refusal leaves nothing behind.
 
-**`files <command>`.** The query the commands run: one `<adopted|personal> <absolute path>` line per file to follow, in order, or nothing, with exit 0 either way. A personal package is listed when its switch is on, it has that command's file and no adopted package has its name. The project's own file is not listed; commands read it directly, so an install without `cdd-extensions` still follows it.
+**`files <command>`.** The query the commands run: one `<adopted|personal> <absolute path>` line per file to follow, in order, or nothing, with exit 0 either way. A personal package is listed when its switch names the repo it was installed from, it has that command's file and no adopted package has its name. The project's own file is not listed; commands read it directly, so an install without `cdd-extensions` still follows it.
 
 **Order.** One function orders both layers: listed names first, the rest in C-locale order, unknown names ignored.
 

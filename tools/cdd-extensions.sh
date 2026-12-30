@@ -41,6 +41,8 @@ usage_error() { usage >&2; exit 2; }
 check_name() {
   [[ "$1" =~ $NAME_RE ]] \
     || die "'$1' is not a package name (lowercase letters, digits and '-', starting with a letter or digit)."
+  # .cdd/extensions/order is the adopted packages' order file.
+  [[ "$1" != order ]] || die "'order' is reserved and cannot be a package name."
 }
 
 project_top() { git rev-parse --show-toplevel 2>/dev/null; }
@@ -80,7 +82,18 @@ personal_names() {
   } | order_names "$(git config --get cdd.extOrder)"
 }
 
-is_on() { [[ "$(git config --type=bool --get "cdd.ext-$1" 2>/dev/null)" == true ]]; }
+# repo_of <name>: the <owner>/<repo> an installed package came from.
+repo_of() {
+  local source
+  source="$(cat "$EXT_DIR/$1/.cdd-source" 2>/dev/null)" && printf '%s\n' "${source%@*}"
+}
+
+# A switch holds the <owner>/<repo> it was made for, or `off`, so that another owner's package
+# of the same name stays off.
+is_on() {
+  local repo
+  repo="$(repo_of "$1")" && [[ "$(git config --get "cdd.ext-$1")" == "$repo" ]]
+}
 
 # --- Fetching and showing a package -------------------------------------------
 
@@ -136,12 +149,13 @@ extract_package() {
   (( has_command )) || die "refused: no cdd-<command>.md at the root, so it extends nothing."
 }
 
-# Control, bidirectional, zero-width, line-separator, variation-selector and tag characters:
-# text a terminal would not show.
+# Control, bidirectional, zero-width, blank, line-separator, variation-selector and tag
+# characters: text a terminal would not show.
 HIDDEN_JQ='
   def hex: if . < 16 then "0123456789ABCDEF"[.:.+1] else ((. / 16 | floor) | hex) + (. % 16 | hex) end;
-  def hidden: (. < 32 and . != 9 and . != 10) or (. >= 127 and . < 160) or . == 173 or . == 1564
-    or . == 6158 or (. >= 8203 and . <= 8207) or (. >= 8232 and . <= 8238)
+  def hidden: (. < 32 and . != 9 and . != 10) or (. >= 127 and . < 160) or . == 173 or . == 847 or . == 1564
+    or . == 4447 or . == 4448 or (. >= 6155 and . <= 6159) or . == 10240 or . == 12644 or . == 65440
+    or (. >= 8203 and . <= 8207) or (. >= 8232 and . <= 8238)
     or (. >= 8288 and . <= 8303) or . == 65279 or (. >= 65024 and . <= 65039)
     or (. >= 917504 and . <= 921599);'
 
@@ -161,10 +175,11 @@ render_package() {
   done < "$WORK/paths" > "$WORK/content"
 }
 
+# print_hidden_count: how many hidden characters stdin, the text just shown, has.
 print_hidden_count() {
   local n
-  n="$(find "$WORK/new" -type f -exec cat {} + | jq -Rs "$HIDDEN_JQ"' [explode[] | select(hidden)] | length')"
-  [[ "$n" == 0 ]] || echo "Hidden characters in the package, shown above as <U+...>: $n"
+  n="$(jq -Rs "$HIDDEN_JQ"' [explode[] | select(hidden)] | length')"
+  [[ "$n" == 0 ]] || echo "Hidden characters, shown above as <U+...>: $n"
 }
 
 # --- Claude's review (advice only) --------------------------------------------
@@ -240,14 +255,14 @@ cmd_add() {
   extract_package "$sha"
   render_package
   cat "$WORK/content"
-  print_hidden_count
+  find "$WORK/new" -type f -exec cat {} + | print_hidden_count
   echo
   review "$WORK/content"
   echo
   confirm "Install $name at $sha?" || { echo "Nothing installed."; return 1; }
   printf '%s@%s\n' "$repo" "$sha" > "$WORK/new/.cdd-source" || die "could not record the source."
   mv "$WORK/new" "$EXT_DIR/$name" || die "could not install $name."
-  echo "Installed $name, switched off. Switch it on with: cdd-extensions enable $name (this project) or cdd-extensions enable $name --global"
+  echo "Installed $name. It runs only where $repo is switched on, an earlier install's switches included. Switch it on with: cdd-extensions enable $name (this project) or cdd-extensions enable $name --global"
 }
 
 cmd_update() {
@@ -273,13 +288,13 @@ cmd_update() {
   check_commit "$repo" "$sha"
   extract_package "$sha"
   render_package
-  # diff exits 1 on a difference, 2 on trouble.
+  # diff exits 1 on a difference, 2 on trouble. -a: a NUL would make it print no diff at all.
   ( cd "$WORK" && ln -s "$EXT_DIR/$name" installed \
-      && { diff -ruN -x .cdd-source installed/ new/ || [[ $? -eq 1 ]]; } ) > "$WORK/diff.raw" \
+      && { diff -aruN -x .cdd-source installed/ new/ || [[ $? -eq 1 ]]; } ) > "$WORK/diff.raw" \
     || die "could not compare $name with the installed version."
   reveal < "$WORK/diff.raw" > "$WORK/diff" || die "could not show the diff."
   if [[ -s "$WORK/diff" ]]; then cat "$WORK/diff"; else echo "No file changed between $old and $sha."; fi
-  print_hidden_count
+  print_hidden_count < "$WORK/diff.raw"
   echo
   { cat "$WORK/content"; printf '\n=== Diff from the installed version\n'; cat "$WORK/diff"; } > "$WORK/review-input"
   review "$WORK/review-input"
@@ -314,7 +329,7 @@ cmd_remove() {
   fi
 }
 
-# switch <true|false> <args>...: enable and disable.
+# switch <on|off> <args>...: enable and disable.
 switch() {
   local value="$1" scope=--local name="" arg where="this project"
   shift
@@ -327,10 +342,12 @@ switch() {
   done
   [[ -n "$name" ]] || usage_error
   check_name "$name"
-  [[ "$value" == false || -d "$EXT_DIR/$name" ]] || die "$name is not installed; use: cdd-extensions add <owner>/<repo>@<commit>"
+  if [[ "$value" == on ]]; then
+    value="$(repo_of "$name")" || die "$name is not installed; use: cdd-extensions add <owner>/<repo>@<commit>"
+  fi
   [[ "$scope" == --global || -n "$(project_top)" ]] || die "not in a git repository; use --global, or run it in a project."
   git config "$scope" "cdd.ext-$name" "$value" || exit 1
-  if [[ "$value" == true ]]; then echo "$name is on in $where."; else echo "$name is off in $where."; fi
+  if [[ "$value" != off ]]; then echo "$name is on in $where."; else echo "$name is off in $where."; fi
 }
 
 cmd_order() {
@@ -369,27 +386,29 @@ source_of() {
 }
 
 cmd_list() {
-  local top name state glob_on local_on
+  local top name repo state glob_on local_on
   [[ $# -eq 0 ]] || usage_error
   top="$(project_top)"
   while IFS= read -r name; do
     printf '%s  %s  adopted\n' "$name" "$(source_of "$top/.cdd/extensions/$name")"
   done < <(adopted_names "$top")
   while IFS= read -r name; do
-    glob_on="$(git config --global --type=bool --get "cdd.ext-$name" 2>/dev/null)"
+    glob_on="$(git config --global --get "cdd.ext-$name" 2>/dev/null)"
     local_on=""
-    [[ -z "$top" ]] || local_on="$(git config --local --type=bool --get "cdd.ext-$name" 2>/dev/null)"
+    [[ -z "$top" ]] || local_on="$(git config --local --get "cdd.ext-$name" 2>/dev/null)"
     if [[ ! -d "$EXT_DIR/$name" ]]; then
-      is_on "$name" && printf '%s  -  enabled, not installed\n' "$name"
+      [[ "${local_on:-$glob_on}" != off ]] && printf '%s  -  enabled, not installed\n' "$name"
       continue
-    elif [[ -n "$top" && -d "$top/.cdd/extensions/$name" ]]; then
+    fi
+    repo="$(repo_of "$name")"
+    if [[ -n "$top" && -d "$top/.cdd/extensions/$name" ]]; then
       state="not used here: the project's adopted copy runs"
     elif is_on "$name"; then
       state="on (everywhere)"
-      [[ "$local_on" == true && "$glob_on" != true ]] && state="on (this project)"
+      [[ "$glob_on" != "$repo" ]] && state="on (this project)"
     else
       state="off"
-      [[ "$local_on" == false && "$glob_on" == true ]] && state="off (this project)"
+      [[ "$glob_on" == "$repo" ]] && state="off (this project)"
     fi
     printf '%s  %s  %s\n' "$name" "$(source_of "$EXT_DIR/$name")" "$state"
   done < <(personal_names)
@@ -423,8 +442,8 @@ main() {
   esac
   cdd-require cdd-extensions bash git jq || return 4
   case "$verb" in
-    enable)  switch true "$@" ;;
-    disable) switch false "$@" ;;
+    enable)  switch on "$@" ;;
+    disable) switch off "$@" ;;
     *)       "cmd_$verb" "$@" ;;
   esac
 }

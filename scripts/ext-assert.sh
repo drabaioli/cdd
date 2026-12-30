@@ -162,11 +162,13 @@ bad_package nocommand "a package with no command file" "extends nothing"
 
 simple_package Bad_Name cdd-plan
 refused "a bad name" "not a package name" "acme/Bad_Name@$SHA"
+simple_package cdd-ext-order cdd-plan
+refused "the order file's name" "'order' is reserved" "acme/cdd-ext-order@$SHA"
 pass "add refuses moving refs, unreachable commits and anything it could not show in full, leaving nothing"
 
 # --- 2. what is shown, and the question -------------------------------------------
 new_repo cdd-ext-diagram
-printf '## 3. Present\n\nDraw it.\342\200\213 See diagram.md. Caf\303\251.\n' > "$SRC/cdd-plan.md"
+printf '## 3. Present\n\nDraw it.\342\200\213 See diagram.md. Caf\303\251. A\343\205\244B.\n' > "$SRC/cdd-plan.md"
 echo "UNREFERENCED-FILE" > "$SRC/diagram.md"
 printf '* export-ignore\n' > "$SRC/.gitattributes"
 publish
@@ -180,10 +182,11 @@ done
 ext "$WORK/plain" $'y\n' add "acme/cdd-ext-diagram@$V1"
 (( RC == 0 )) || fail "add with a yes exited $RC: $OUT"
 has 'Draw it.<U+200B> See' "a zero-width space was not revealed"
+has 'A<U+3164>B' "a character that renders blank was not revealed"
 has 'Café' "ordinary non-ASCII text was altered"
 has "UNREFERENCED-FILE" "a file no command names was not shown"
 has "=== .gitattributes" "the package's .gitattributes was not shown"
-has "Hidden characters in the package, shown above as <U+...>: 1" "no count of hidden characters"
+has "Hidden characters, shown above as <U+...>: 2" "no count of hidden characters"
 has "advice only" "the review is not labelled as advice"
 content_at="$(line_of UNREFERENCED-FILE)"
 finding_at="$(line_of STUB-FINDING)"
@@ -251,6 +254,21 @@ ext "$WORK/plain" $'y\n' update diagram
 ext "$WORK/plain" $'y\n' update diagram "$V1"
 [[ "$(cat "$EXTS/diagram/.cdd-source")" == *"@$V1" ]] || fail "update to a named commit did not install it: $OUT"
 [[ "$(cd "$EXTS" && find . -mindepth 1 -maxdepth 1 | LC_ALL=C sort | tr '\n' ' ')" == "./diagram ./good " ]] || fail "update left temporary files: $(ls -A "$EXTS")"
+# The diagram package's unchanged cdd-plan.md has hidden characters; the diff shows none.
+git -C "$SRC" checkout -q "$V1" -- .
+publish
+echo "PLAIN-LINE" >> "$SRC/diagram.md"
+publish
+ext "$WORK/plain" $'y\n' update diagram "$(git -C "$SRC" rev-parse HEAD~1)"
+ext "$WORK/plain" $'n\n' update diagram
+has "+PLAIN-LINE" "update did not show the changed file"
+grep -qF "Hidden characters" <<<"$OUT" && fail "update counted hidden characters it did not show: $OUT"
+printf 'AFTER-NUL\0\n' >> "$SRC/diagram.md"
+publish
+ext "$WORK/plain" $'n\n' update diagram
+has "+AFTER-NUL<U+0>" "a NUL character hid the diff"
+has "Hidden characters, shown above as <U+...>: 1" "no count of the diff's hidden characters"
+ext "$WORK/plain" $'y\n' update diagram "$V1"
 pass "update shows the diff, changes nothing without a yes, and pins the tip or the named commit"
 
 # --- 5. switches, seen from a worktree too ---------------------------------------------
@@ -341,5 +359,21 @@ git config --global --get cdd.ext-good >/dev/null && fail "remove left the globa
 git -C "$P" config --local --get cdd.ext-good >/dev/null && fail "remove left the project's switch"
 order_is adopted "good ab a1" "remove touched the adopted copy"
 pass "a missing package is skipped silently; remove clears the switches and leaves adopted copies"
+
+# --- 9. a switch left behind in another project -------------------------------------------
+ext "$WORK/other" "" enable diagram
+ext "$P" "" remove diagram
+ext "$P" $'y\n' add "acme/cdd-ext-diagram@$V1"
+has "an earlier install's switches included" "add did not say that old switches still count"
+files_are "$WORK/other" "personal $EXTS/diagram/cdd-plan.md" "the same repo, added again, lost its switch"
+ext "$P" "" remove diagram
+simple_package diagram cdd-plan
+ext "$P" $'y\n' add "acme/diagram@$SHA"
+installed diagram || fail "setup: could not install the other diagram package: $OUT"
+files_are "$WORK/other" "" "a switch made for one repo turned on another of the same name"
+ext "$WORK/other" "" list; has "diagram  acme/diagram@${SHA:0:7}  off" "list"
+ext "$WORK/other" "" enable diagram
+files_are "$WORK/other" "personal $EXTS/diagram/cdd-plan.md" "enable did not replace the old switch"
+pass "a switch belongs to one repo: another package of the same name stays off until enabled"
 
 echo "all extension package checks passed"
