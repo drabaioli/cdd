@@ -331,7 +331,7 @@ order_is() {  # order_is <layer> <expected names> <what>
   [[ "$got" == "$2 " ]] || fail "$3; expected '$2', got '$got'"
 }
 order_is personal "a-b a1 ab diagram" "the default order is not C-locale alphabetical"
-if locale -a 2>/dev/null | grep -qx en_US.utf8; then
+if grep -qx en_US.utf8 < <(locale -a 2>/dev/null); then
   LC_ALL=en_US.utf8 order_is personal "a-b a1 ab diagram" "the locale changed the order"
 fi
 ext "$P" "" order --global diagram unknown ab
