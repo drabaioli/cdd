@@ -8,6 +8,8 @@
       "Bash(rm ~/.cdd/handoffs/cdd/*.md)",
       "Bash(rm ~/.cdd/handoffs/cdd/*.state.json)",
       "Bash(cdd-state *)",
+      "Bash(cdd-extensions files *)",
+      "Read(~/.cdd/extensions/**)",
       "Bash(ls *)",
       "Bash(cat *)",
       "Bash(head *)",

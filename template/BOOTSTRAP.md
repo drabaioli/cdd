@@ -17,7 +17,7 @@ After bootstrap, the new project directory contains:
 ├── .claude/
 │   ├── cdd-baseline                          # CDD repo commit the template was rendered from
 │   ├── cdd-helper-needs                      # helper features this project's commands need; cdd-worktree warns when the install lacks one
-│   ├── settings.json                         # auto-allows sessions to read the handoff, write the plan file, run cdd-state, run read-only shell commands, push the current branch, open, edit and reply on PRs, and search the web; pre-approves fetches by the researcher only; runs the test guard on edits and the subagent shell guard on shell commands; denies reads of common secret files
+│   ├── settings.json                         # auto-allows sessions to read the handoff, write the plan file, run cdd-state, list and read command extensions, run read-only shell commands, push the current branch, open, edit and reply on PRs, and search the web; pre-approves fetches by the researcher only; runs the test guard on edits and the subagent shell guard on shell commands; denies reads of common secret files
 │   ├── agents/
 │   │   ├── cdd-researcher.md                     # web-only researcher subagent, spawned by /cdd-plan
 │   │   ├── cdd-pr-opener.md                      # read-only PR preparer subagent, spawned by /cdd-pre-pr
@@ -110,7 +110,7 @@ The script will:
 
 ## After bootstrap
 
-1. **Install the shared helpers (one-time, project-independent).** Two scripts — the worktree helper and the task-state helper — installed by one command. If you haven't installed them for an earlier CDD project, install them once. If you have the CDD repo checked out:
+1. **Install the shared helpers (one-time, project-independent).** Three scripts — the worktree helper, the task-state helper and `cdd-extensions` for command extensions — installed by one command. If you haven't installed them for an earlier CDD project, install them once. If you have the CDD repo checked out:
 
    ```bash
    ./tools/cdd-worktree.sh install
@@ -124,7 +124,7 @@ The script will:
      && bash ~/.cdd/tools/cdd-worktree.sh update
    ```
 
-   (`update`, not `install`: the one fetched file has nothing beside it to install. It must land on disk first — `curl … | bash` won't work, because the installer copies itself from its own file path.) Either form copies both helpers to `~/.cdd/tools/`, wires `~/.bashrc` and `~/.zshrc` to source them (idempotent), and drops PATH shims into `~/.local/bin` so the commands also resolve in non-interactive shells (e.g. Claude Code's Bash tool, where `cdd-state set …` runs). Open a new shell. After this, `cdd-worktree` and `cdd-state` work in every CDD project — there is nothing per-project to add. They are machine-global toolchain dependencies, like `git` or `gh`: one install per machine, newest wins.
+   (`update`, not `install`: the one fetched file has nothing beside it to install. It must land on disk first — `curl … | bash` won't work, because the installer copies itself from its own file path.) Either form copies the helpers to `~/.cdd/tools/`, wires `~/.bashrc` and `~/.zshrc` to source them (idempotent), and drops PATH shims into `~/.local/bin` so the commands also resolve in non-interactive shells (e.g. Claude Code's Bash tool, where `cdd-state set …` runs). Open a new shell. After this, `cdd-worktree` and `cdd-state` work in every CDD project — there is nothing per-project to add. They are machine-global toolchain dependencies, like `git` or `gh`: one install per machine, newest wins.
 
    Both forms also install the adapter library, `~/.cdd/tools/adapters/`, that the project's `.cdd/` bindings run (re-run the install if you installed the helpers before this CDD version). Until the library is there, a bound capability stops with that command rather than falling back to `gh`.
 
@@ -147,7 +147,7 @@ A few things you'll want to add or change as the project takes shape:
 - **A coding standard** under `doc/knowledge_base/`, referenced from `CLAUDE.md`. The template does not ship one and does not reserve a row for one in `CLAUDE.md`'s Key references table; add the row when you add the standard.
 - **Decision records** as ADRs under `doc/architecture/adr/` as you make significant structural, design or tooling choices; `doc/index.md` says when to write a new one and when to amend.
 - **Build and test commands** in `CLAUDE.md`'s Build & test only. Replace the `<build command>`-style placeholders with the actual commands; its check-runner line is the runner's one declaration, which CDD's commands read.
-- **A project step for a CDD command** in `.cdd/extensions/<command>.md`, never in the shipped command file (`CLAUDE.md`'s Workflow section says how).
+- **A project step for a CDD command** in `.cdd/extensions/<command>.md`, never in the shipped command file (`CLAUDE.md`'s Workflow section says how, and how to install a shared one with `cdd-extensions`).
 - **Remote name**: the worktree helper assumes the remote is named `origin`. It takes the default branch from the code-host binding (`.cdd/code-host`) when one is bound and answers, else from `origin`'s HEAD (falling back to `main`), so repos whose default branch is `master` work unchanged; a differently-named remote requires editing the shared helper at `~/.cdd/tools/cdd-worktree.sh`.
 
 ## Required CLI tools

@@ -1,6 +1,6 @@
 # 0020: Extend commands through project-owned extensions
 
-**Status:** Accepted; partially superseded by [0037](0037-declare-the-first-upgrade-stop.md) (the transitional fourth verdict retired)
+**Status:** Accepted; partially superseded by [0037](0037-declare-the-first-upgrade-stop.md) (the transitional fourth verdict retired) and [0051](0051-share-command-extensions-as-packages.md) (personal packages: a machine tier)
 
 ## Context
 

@@ -138,7 +138,9 @@ The helpers also hold one invariant, which prevents losing in-flight work and ac
 
 A second, equally project-independent helper, `cdd-state` (`tools/cdd-state.sh`), manages the per-task state record (§2.13). Its own contract is `seed` / `set` plus the `<branch>.state.json` layout, and a read-only `list --json` for other tools. The worktree helper only *deletes* the record.
 
-Both helpers check for their required tools at install and before each command changes anything (§2.18).
+A third, `cdd-extensions` (`tools/cdd-extensions.sh`), manages command extensions (§2.19): it installs a package from GitHub after showing it and asking, switches it on for every project or one, sets the order, copies one into a project, and tells a command which extension files to follow and what is wrong with them. Its contract with projects is that last query, plus the layout of `.cdd/extensions/`. What it keeps for the user is plain files and links in `~/.cdd/extensions/`. The worktree helper's install brings it along.
+
+The helpers check for their required tools at install and before each command changes anything (§2.18).
 
 ### 2.9 The two-identifier model
 
@@ -325,14 +327,25 @@ Every CDD project carries an **install-dependencies script** (`scripts/install-d
 
 ### 2.19 Command extensions (`.cdd/extensions/`)
 
-A project never edits a shipped command, because every such edit turns the next upgrade into a hand-merge. What a command needs from the project takes one of two forms:
+A project never edits a shipped command, because every such edit turns the next upgrade into a hand-merge. What a command needs from the project, or a user wants to add to it, takes one of three forms:
 
 - **Declarations**: facts a command needs, namely the check runner (§2.14), the code review scope (the changed files `/cdd-pre-pr` reviews when not every one) and the commit conventions the sessions' commits follow (§2.11). They live in `CLAUDE.md`, which every session reads. A placeholder left unfilled declares nothing, and the command falls back to its default: each gate `CLAUDE.md` lists, run in turn; every changed source file reviewed; the repo's recent history.
-- **Extensions**: steps a project adds to one command, in `.cdd/extensions/<command>.md`: one file per shipped lifecycle command (§2.7), at a fixed path matched by the command's name, outside `.claude/commands/` so it never registers as a command of its own. Each such command reads its file first; with none it behaves exactly as it would without the mechanism.
+- **Project extensions**: steps a project adds to one command, committed for the whole team in `.cdd/extensions/<command>.md`: one file per shipped lifecycle command (§2.7), at a fixed path matched by the command's name, outside `.claude/commands/` so it never registers as a command of its own.
+- **Personal extensions**: the same kind of file, for one user, in `~/.cdd/extensions/`, applying to every project or to one.
 
-An extension **only adds**. Each addition sits under a heading naming the step it attaches to, by title rather than number, so renumbering a command never strands it. It cannot remove, skip, reorder or weaken a step, a checkpoint least of all, and it cannot answer a checkpoint (Section 4). Where the two conflict, the command is followed and the conflict is said in one line, never resolved silently; a heading naming a step the command lacks is said and asked about. **Gates stay gates**: a deterministic pass/fail check belongs in the check runner, never in an extension. Keep extensions short, since every line rides into the command's context.
+Either kind can be written by hand or come as an **extension package**: extension files shared as a GitHub repo and installed with `cdd-extensions` (§2.8). A package starts out personal and off until the user switches it on; importing it copies it into `.cdd/extensions/<name>/`, with its source and commit, which makes it a project extension once committed. How to write one: `doc/features/extension-packages.md`.
 
-It is not a capability (§2.16): Markdown a session reads, never an executable a script resolves, with no ladder and nothing substituted, so the replace-versus-mirror rule does not apply. No script enforces "only adds"; the safeguard is that the file is committed and reviewed like any other. Reasoning: `doc/architecture/adr/0020-extend-commands-through-project-owned-extensions.md`.
+A command follows the project's extensions, then the user's. In each, hand-written files come first, then packages, alphabetically unless the project or the user set another order. The command outranks them all, and none overrides one before it. With none, it behaves exactly as it would without the mechanism. A personal extension acts only outside the project: the user's screen, phone or own tools, never the repo, the task's files or the PR. It runs in unattended sessions too.
+
+An extension **only adds**. Each addition sits under a heading naming the step it attaches to, by title rather than number, so renumbering a command never strands it. It cannot remove, skip, reorder or weaken a step, a checkpoint least of all, and it cannot answer a checkpoint (Section 4). Where the two conflict, the command is followed. **Gates stay gates**: a deterministic pass/fail check belongs in the check runner, never in an extension. Keep extensions short, since every line rides into the command's context.
+
+**Nothing is skipped silently.** A conflict, a missing helper, a broken link, a heading that names no step of the command and an action that cannot run here each get one line; for a heading in a project extension, the command also asks where it goes. Without a working `cdd-extensions`, a command follows only the project's own `.cdd/extensions/<command>.md`.
+
+It is not a capability (§2.16): Markdown a session reads, never an executable a script resolves, with no ladder and nothing substituted, so the replace-versus-mirror rule does not apply. No script enforces "only adds"; the safeguard for project extensions is that they are committed and reviewed like any other file.
+
+A personal package has no such review, so `cdd-extensions` pins it to a commit and, before installing or updating it, shows its content or diff and the findings of a Claude review that runs without tools, then asks. The review is advice: it can miss things, and a malicious package can try to fool it. **"Acts only outside the project" is an instruction to Claude, not enforcement: a package runs with the session's permissions, and choosing one is the user's responsibility.**
+
+Reasoning: `doc/architecture/adr/0020-extend-commands-through-project-owned-extensions.md` and, for packages, `doc/architecture/adr/0051-share-command-extensions-as-packages.md`.
 
 ### 2.20 Transitional changes
 
@@ -585,7 +598,7 @@ None of the following changes the count of six:
 - **The plan/implement split** (§3.3, §3.4). Checkpoint 3 is still plan approval, and the plan file is written *because* it was approved. The manual step between the two sessions is ceremony, not a gate: nothing waits on a decision there.
 - **The small-change lane** (§3.2a) changes only checkpoint 3's form. It still fires, before anything is written, and is still an explicit ask; what the human approves is a stated diff rather than a plan file. The other five fire exactly as on the standard lane. Reasoning in `doc/architecture/adr/0006-small-change-lane.md` (CDD repo).
 - **The research phase** (§3.3) runs before checkpoint 3, whose digest also says what research changed, if anything. The researchers write nothing, so no gate is passed unseen.
-- **Command extensions** (§2.19) only add; where one would skip, weaken or answer a checkpoint, the command wins and says so.
+- **Command extensions** (§2.19), packages included, only add; where one would skip, weaken or answer a checkpoint, the command wins and says so.
 - **The test guard** (§2.12) raises a tool permission prompt about one edit the approved plan did not name, not a gate in the workflow; the plan's approval already covers the tests the plan names.
 - **Fixing a small defect outside the task** (§3.4) carries no decision, so neither checkpoint 3 on the small-change lane nor the `/cdd-process-pr` triage, which approve the task's own change, covers it.
 - **Auto-commits** are local, unpushed and so reversible (§2.11 rule 5). The two sessions that push do so as §2.11 rule 2 says.
@@ -634,7 +647,7 @@ Still deferred:
 
 ## 7. The template
 
-The template ships as a directory (`template/`) copied into a new project root by `tools/bootstrap-cdd-project.sh`: the `CLAUDE.md` skeleton, the seven lifecycle commands, the subagent definitions, the hooks, the settings, the doc skeletons, the two shipped scripts, and the baseline marker written at render time. The full contents are enumerated in `doc/features/template.md`; the bootstrapped tree layout and the bootstrap procedure, including the one-time helper install, are in `template/BOOTSTRAP.md`, which is itself not copied into the project. The bootstrapped tree ships no `tools/` directory, because the shell helpers are machine-global installs (§2.8). It may carry a `.cdd/` directory of capability bindings (§2.16) and of command extensions (§2.19), which the project writes itself; the template ships no extension.
+The template ships as a directory (`template/`) copied into a new project root by `tools/bootstrap-cdd-project.sh`: the `CLAUDE.md` skeleton, the seven lifecycle commands, the subagent definitions, the hooks, the settings, the doc skeletons, the two shipped scripts, and the baseline marker written at render time. The full contents are enumerated in `doc/features/template.md`; the bootstrapped tree layout and the bootstrap procedure, including the one-time helper install, are in `template/BOOTSTRAP.md`, which is itself not copied into the project. The bootstrapped tree ships no `tools/` directory, because the shell helpers are machine-global installs (§2.8). It may carry a `.cdd/` directory of capability bindings (§2.16) and of command extensions (§2.19), which the project writes or imports itself; the template ships no extension.
 
 A project running CDD carries the "Built with CDD" badge in its README, so a reader can find the workflow it follows. The exact line ships in the template roadmap's README task (`template/doc/knowledge_base/roadmap.md`), which `/cdd-bootstrap` folds into a new project's roadmap; `/cdd-retrofit` adds it to an existing project's README. A project may remove it (ADR 0045).
 

@@ -109,6 +109,11 @@ pull "$CHECKOUT" --no-rebase
 cmp -s "$INST/cdd-state.sh" "$CHECKOUT/tools/cdd-state.sh" \
   || fail "pull of a cdd-state.sh change did not reinstall it. Output: $(cat "$WORK/pull.out")"
 [[ "$(cdd_lines)" -eq 1 ]] || fail "expected exactly one cdd: line. Output: $(cat "$WORK/pull.out")"
+upstream_change tools/cdd-extensions.sh
+pull "$CHECKOUT" --no-rebase
+(( RC == 0 )) || fail "pull exited $RC: $(cat "$WORK/pull.out")"
+cmp -s "$INST/cdd-extensions.sh" "$CHECKOUT/tools/cdd-extensions.sh" \
+  || fail "pull of a cdd-extensions.sh change did not reinstall it. Output: $(cat "$WORK/pull.out")"
 pass "a pull on the default branch that changes a helper reinstalls it, in one line"
 
 # --- 3. a pull that leaves tools/ alone is silent and changes nothing ------------
@@ -279,17 +284,17 @@ out="$(HOME="$FRESH" CDD_UPSTREAM_URL="file://$UPSTREAM" bash "$FRESH/.cdd/tools
 (( RC == 0 )) || fail "update on a fresh HOME exited $RC: $out"
 grep -qF "Installed the CDD helpers from upstream main" <<<"$out" || fail "update on a fresh HOME did not say it installed: $out"
 shopt -s nullglob
-for f in "$SEED/tools/cdd-state.sh" "$SEED"/tools/adapters/*/*.sh; do
+for f in "$SEED/tools/cdd-state.sh" "$SEED/tools/cdd-extensions.sh" "$SEED"/tools/adapters/*/*.sh; do
   cmp -s "$f" "$FRESH/.cdd/tools/${f#"$SEED"/tools/}" || fail "update on a fresh HOME did not install ${f#"$SEED"/tools/}"
 done
 shopt -u nullglob
 for m in "CDD worktree helper (managed by cdd-worktree.sh install) BEGIN" "CDD state helper (managed by cdd-state.sh install) BEGIN"; do
   [[ "$(grep -cF "$m" "$FRESH/.bashrc")" -eq 1 ]] || fail "update on a fresh HOME: expected one '$m' block in .bashrc"
 done
-for c in cdd-worktree cdd-worktree-resume cdd-worktree-done cdd-worktree-list cdd-worktree-gc cdd-retrofit-at-stop cdd-state; do
+for c in cdd-worktree cdd-worktree-resume cdd-worktree-done cdd-worktree-list cdd-worktree-gc cdd-retrofit-at-stop cdd-state cdd-extensions; do
   [[ -x "$FRESH/.local/bin/$c" ]] || fail "update on a fresh HOME did not write the $c shim"
 done
-pass "update on a fresh HOME with only the curled script installs both helpers, the library, both rc blocks and all seven shims"
+pass "update on a fresh HOME with only the curled script installs the helpers, the library, both rc blocks and all eight shims"
 
 # --- 10. cdd-state's loud failures name the update command -------------------------
 state_fails() {  # state_fails <cdd-state arg>...

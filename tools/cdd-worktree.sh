@@ -6,8 +6,8 @@
 #
 #   tools/cdd-worktree.sh install
 #
-# It also installs the task-state helper (cdd-state.sh) and the capability adapters
-# (adapters/, ADR 0011) from beside it. Without a CDD checkout, fetch this one file and
+# It also installs the task-state helper (cdd-state.sh), the extension-package command
+# (cdd-extensions.sh) and the capability adapters (adapters/, ADR 0011) from beside it. Without a CDD checkout, fetch this one file and
 # let `update` do the install:
 #
 #   curl -fsSL https://raw.githubusercontent.com/drabaioli/cdd/main/tools/cdd-worktree.sh \
@@ -490,7 +490,7 @@ cdd-worktree-launcher-check() {
 # retrofit-at-stop, for cdd-dash), which then stays out of the template's needs file. Never
 # rename or remove one (ADR 0044, ADR 0046).
 cdd-worktree-features() {
-  printf '%s\n' plan-split done-json retrofit-at-stop
+  printf '%s\n' plan-split done-json retrofit-at-stop ext-packages
 }
 
 # cdd-worktree-check-needs: one stderr line when the current worktree's project needs a
@@ -1613,7 +1613,7 @@ cdd-retrofit-at-stop() {
 cdd-worktree-tools-differ() {
   local dir="$1" inst="$HOME/.cdd/tools" f
   shopt -s nullglob
-  for f in "$dir/cdd-worktree.sh" "$dir/cdd-state.sh" "$dir"/adapters/*/*.sh; do
+  for f in "$dir/cdd-worktree.sh" "$dir/cdd-state.sh" "$dir/cdd-extensions.sh" "$dir"/adapters/*/*.sh; do
     [[ -f "$f" ]] || continue
     if ! cmp -s "$f" "$inst/${f#"$dir"/}"; then
       shopt -u nullglob
@@ -1764,6 +1764,12 @@ cdd-worktree-install() {
     echo "Installed helper: $dest_dir/cdd-state.sh"
   fi
 
+  if [[ "$src_dir" != "$dest_dir" && -f "$src_dir/cdd-extensions.sh" ]]; then
+    cp "$src_dir/cdd-extensions.sh" "$dest_dir/cdd-extensions.sh" || return 1
+    chmod +x "$dest_dir/cdd-extensions.sh"
+    echo "Installed helper: $dest_dir/cdd-extensions.sh"
+  fi
+
   # A LIBRARY for the committed .cdd/<cap> shims to exec, deliberately not the machine rung
   # ~/.cdd/adapters/<cap>, so installing binds no project (ADR 0011). Shipped files are
   # overwritten, nothing is deleted. The installed copy has nothing to copy from.
@@ -1784,6 +1790,7 @@ cdd-worktree-install() {
   # A lone copy (a curl of this one file) installs only itself.
   local missing=""
   [[ -f "$dest_dir/cdd-state.sh" ]] || missing="cdd-state.sh"
+  [[ -f "$dest_dir/cdd-extensions.sh" ]] || missing="${missing:+$missing and }cdd-extensions.sh"
   [[ -d "$lib_dir" ]] || missing="${missing:+$missing and }the adapter library (adapters/)"
   if [[ -n "$missing" ]]; then
     echo "Note: not installed: $missing (nothing beside $src to install it from); fetch the rest with: bash ~/.cdd/tools/cdd-worktree.sh update" >&2
@@ -1882,7 +1889,20 @@ $cmd "\$@"
 SHIM
     chmod +x "$bin_dir/$cmd"
   done
-  echo "Installed PATH shims in $bin_dir: cdd-worktree-list, cdd-worktree-gc, cdd-retrofit-at-stop (dispatch); cdd-worktree, cdd-worktree-resume, cdd-worktree-done (refuse-if-unsourced)"
+  # cdd-extensions is a plain script, so its shim runs the file.
+  cat > "$bin_dir/cdd-extensions" <<'SHIM'
+#!/usr/bin/env bash
+# Managed by cdd-worktree.sh install — PATH entry point. Regenerated on each install; do not
+# hand-edit.
+script="$HOME/.cdd/tools/cdd-extensions.sh"
+if [[ ! -f "$script" ]]; then
+  echo "cdd-extensions: not found at $script; reinstall with: bash ~/.cdd/tools/cdd-worktree.sh update" >&2
+  exit 127
+fi
+exec bash "$script" "$@"
+SHIM
+  chmod +x "$bin_dir/cdd-extensions"
+  echo "Installed PATH shims in $bin_dir: cdd-worktree-list, cdd-worktree-gc, cdd-retrofit-at-stop, cdd-extensions (dispatch); cdd-worktree, cdd-worktree-resume, cdd-worktree-done (refuse-if-unsourced)"
   case ":$PATH:" in
     *":$bin_dir:"*) ;;
     *) echo "Note: $bin_dir is not on your PATH; add it so the cdd-worktree* commands resolve everywhere." >&2 ;;
