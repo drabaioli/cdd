@@ -280,13 +280,13 @@ grep -qF '.cdd/extensions/cdd-plan.md' "$SANDBOX/template/.claude/commands/cdd-p
 expect_fail "check 12 catches a command that stopped reading its extension" \
   "extension point missing: template/.claude/commands/cdd-plan.md"
 
-# A template command that stops asking for its packages, or asks for another command's.
+# A template command that stops asking for its extensions, or asks for another command's.
 fresh_sandbox
 sandbox_sed 's#cdd-extensions files cdd-plan#cdd-extensions files cdd-implement#g' template/.claude/commands/cdd-plan.md
 grep -qF 'cdd-extensions files cdd-plan' "$SANDBOX/template/.claude/commands/cdd-plan.md" \
-  && fail "check 12 setup: cdd-plan.md still asks for its own packages after mutation"
-expect_fail "check 12 catches a command that stopped asking for its packages" \
-  "package query missing: template/.claude/commands/cdd-plan.md"
+  && fail "check 12 setup: cdd-plan.md still asks for its own extensions after mutation"
+expect_fail "check 12 catches a command that stopped asking for its extensions" \
+  "extension query missing: template/.claude/commands/cdd-plan.md"
 
 # The old fill-in placeholder coming back: the runner would be declared twice.
 fresh_sandbox

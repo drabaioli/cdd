@@ -17,7 +17,7 @@ After bootstrap, the new project directory contains:
 ├── .claude/
 │   ├── cdd-baseline                          # CDD repo commit the template was rendered from
 │   ├── cdd-helper-needs                      # helper features this project's commands need; cdd-worktree warns when the install lacks one
-│   ├── settings.json                         # auto-allows sessions to read the handoff, write the plan file, run cdd-state, list and read extension packages, run read-only shell commands, push the current branch, open, edit and reply on PRs, and search the web; pre-approves fetches by the researcher only; runs the test guard on edits and the subagent shell guard on shell commands; denies reads of common secret files
+│   ├── settings.json                         # auto-allows sessions to read the handoff, write the plan file, run cdd-state, list and read command extensions, run read-only shell commands, push the current branch, open, edit and reply on PRs, and search the web; pre-approves fetches by the researcher only; runs the test guard on edits and the subagent shell guard on shell commands; denies reads of common secret files
 │   ├── agents/
 │   │   ├── cdd-researcher.md                     # web-only researcher subagent, spawned by /cdd-plan
 │   │   ├── cdd-pr-opener.md                      # read-only PR preparer subagent, spawned by /cdd-pre-pr
@@ -110,7 +110,7 @@ The script will:
 
 ## After bootstrap
 
-1. **Install the shared helpers (one-time, project-independent).** Three scripts — the worktree helper, the task-state helper and `cdd-extensions` for extension packages — installed by one command. If you haven't installed them for an earlier CDD project, install them once. If you have the CDD repo checked out:
+1. **Install the shared helpers (one-time, project-independent).** Three scripts — the worktree helper, the task-state helper and `cdd-extensions` for command extensions — installed by one command. If you haven't installed them for an earlier CDD project, install them once. If you have the CDD repo checked out:
 
    ```bash
    ./tools/cdd-worktree.sh install

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Contract for `cdd-extensions`, the extension packages (process doc §2.19, ADR 0051), offline: what
-# `add` refuses, that content and findings come before the question and nothing happens
-# without a yes, `update`, the switches, the order, adoption by copy, and what `files` tells
-# a command to follow.
+# Contract for `cdd-extensions`, command extensions and packages of them (process doc §2.19,
+# ADR 0051), offline: what `add` refuses, that content and findings come before the question and
+# nothing happens without a yes, `update`, the switches, the order, import, and what `files`
+# tells a command to follow and to report.
 #
 # GitHub is redirected to local repos through git's own url.insteadOf, and `claude` is a stub
 # that records its arguments and stdin.
@@ -41,6 +41,7 @@ cat > "$GIT_CONFIG_GLOBAL" <<EOF
 	insteadOf = https://github.com/
 EOF
 EXTS="$HOME/.cdd/extensions"
+PKGS="$EXTS/packages"
 
 # --- the claude stub: STUB_MODE picks its answer --------------------------------
 export STUB_LOG="$WORK/stub"
@@ -68,7 +69,7 @@ ext() {
 }
 has() { grep -qF -- "$1" <<<"$OUT" || fail "$2; expected '$1' in: $OUT"; }
 line_of() { awk -v t="$1" 'index($0, t) { print NR; exit }' <<<"$OUT"; }
-installed() { [[ -d "$EXTS/$1" ]]; }
+installed() { [[ -d "$PKGS/$1" ]]; }
 
 # new_repo <name>: a "GitHub" repo acme/<name>, plus a clone to commit in ($SRC).
 new_repo() {
@@ -88,7 +89,7 @@ simple_package() {
   local name="$1" c
   shift
   new_repo "$name"
-  for c in "$@"; do printf '## 1. Read the plan\n\nFrom %s.\n' "$name" > "$SRC/$c.md"; done
+  for c in "$@"; do printf '## Explore\n\nFrom %s.\n' "$name" > "$SRC/$c.md"; done
   publish
 }
 # install_package <name> <command>...
@@ -103,7 +104,7 @@ refused() {  # refused <what> <expected text> <owner/repo@ref>
   ext "$WORK/plain" $'y\n' add "$3"
   (( RC != 0 )) || fail "add accepted $1: $OUT"
   has "$2" "add refused $1 for another reason"
-  [[ -z "$(ls -A "$EXTS" 2>/dev/null)" ]] || fail "add of $1 left something in $EXTS: $(ls -A "$EXTS")"
+  [[ -z "$(ls -A "$PKGS" 2>/dev/null)" ]] || fail "add of $1 left something in $PKGS: $(ls -A "$PKGS")"
 }
 
 simple_package cdd-ext-good cdd-plan
@@ -168,7 +169,7 @@ pass "add refuses moving refs, unreachable commits and anything it could not sho
 
 # --- 2. what is shown, and the question -------------------------------------------
 new_repo cdd-ext-diagram
-printf '## 3. Present\n\nDraw it.\342\200\213 See diagram.md. Caf\303\251. A\343\205\244B.\n' > "$SRC/cdd-plan.md"
+printf '## 5. Print the bounded digest\n\nDraw it.\342\200\213 See diagram.md. Caf\303\251. A\343\205\244B.\n' > "$SRC/cdd-plan.md"
 echo "UNREFERENCED-FILE" > "$SRC/diagram.md"
 printf '* export-ignore\n' > "$SRC/.gitattributes"
 publish
@@ -177,7 +178,7 @@ for answer in $'n\n' '' $'\n' $'yikes\n'; do
   ext "$WORK/plain" "$answer" add "acme/cdd-ext-diagram@$V1"
   (( RC != 0 )) || fail "add exited 0 without a yes (answer: '$answer')"
   has "Nothing installed." "add without a yes did not say so"
-  [[ -z "$(ls -A "$EXTS")" ]] || fail "add installed something without a yes (answer: '$answer')"
+  [[ -z "$(ls -A "$PKGS")" ]] || fail "add installed something without a yes (answer: '$answer')"
 done
 ext "$WORK/plain" $'y\n' add "acme/cdd-ext-diagram@$V1"
 (( RC == 0 )) || fail "add with a yes exited $RC: $OUT"
@@ -194,9 +195,9 @@ question_at="$(line_of "Install diagram at $V1?")"
 [[ -n "$content_at" && -n "$finding_at" && -n "$question_at" ]] || fail "content, findings or question missing: $OUT"
 (( content_at < finding_at && finding_at < question_at )) || fail "expected content, findings, question in that order: $OUT"
 installed diagram || fail "a yes did not install the package as 'diagram'"
-[[ "$(cat "$EXTS/diagram/.cdd-source")" == "acme/cdd-ext-diagram@$V1" ]] || fail "wrong .cdd-source: $(cat "$EXTS/diagram/.cdd-source")"
-cmp -s "$SRC/cdd-plan.md" "$EXTS/diagram/cdd-plan.md" || fail "the installed file differs from the published one"
-[[ "$(ls -A "$EXTS")" == diagram ]] || fail "add left temporary files: $(ls -A "$EXTS")"
+[[ "$(cat "$PKGS/diagram/.cdd-source")" == "acme/cdd-ext-diagram@$V1" ]] || fail "wrong .cdd-source: $(cat "$PKGS/diagram/.cdd-source")"
+cmp -s "$SRC/cdd-plan.md" "$PKGS/diagram/cdd-plan.md" || fail "the installed file differs from the published one"
+[[ "$(ls -A "$PKGS")" == diagram ]] || fail "add left temporary files: $(ls -A "$PKGS")"
 ext "$WORK/plain" $'y\n' add "acme/cdd-ext-diagram@$V1"
 (( RC != 0 )) || fail "add of an installed package was accepted"
 has "cdd-extensions update diagram" "add of an installed package did not point at update"
@@ -247,13 +248,13 @@ has "+ADDED-LINE" "update did not show an added line as a diff"
 has "-UNREFERENCED-FILE" "update did not show a removed file as a diff"
 grep -qF -- "+ADDED-LINE" "$STUB_LOG.stdin" || fail "the reviewer did not get the diff"
 grep -qx "=== cdd-plan.md" "$STUB_LOG.stdin" || fail "the reviewer did not get the new content whole"
-[[ "$(cat "$EXTS/diagram/.cdd-source")" == *"@$V1" && -f "$EXTS/diagram/diagram.md" ]] || fail "update changed the install without a yes"
+[[ "$(cat "$PKGS/diagram/.cdd-source")" == *"@$V1" && -f "$PKGS/diagram/diagram.md" ]] || fail "update changed the install without a yes"
 ext "$WORK/plain" $'y\n' update diagram
 (( RC == 0 )) || fail "update with a yes exited $RC: $OUT"
-[[ "$(cat "$EXTS/diagram/.cdd-source")" == *"@$V2" && ! -e "$EXTS/diagram/diagram.md" ]] || fail "update did not install the new version"
+[[ "$(cat "$PKGS/diagram/.cdd-source")" == *"@$V2" && ! -e "$PKGS/diagram/diagram.md" ]] || fail "update did not install the new version"
 ext "$WORK/plain" $'y\n' update diagram "$V1"
-[[ "$(cat "$EXTS/diagram/.cdd-source")" == *"@$V1" ]] || fail "update to a named commit did not install it: $OUT"
-[[ "$(cd "$EXTS" && find . -mindepth 1 -maxdepth 1 | LC_ALL=C sort | tr '\n' ' ')" == "./diagram ./good " ]] || fail "update left temporary files: $(ls -A "$EXTS")"
+[[ "$(cat "$PKGS/diagram/.cdd-source")" == *"@$V1" ]] || fail "update to a named commit did not install it: $OUT"
+[[ "$(cd "$PKGS" && find . -mindepth 1 -maxdepth 1 | LC_ALL=C sort | tr '\n' ' ')" == "./diagram ./good " ]] || fail "update left temporary files: $(ls -A "$PKGS")"
 # The diagram package's unchanged cdd-plan.md has hidden characters; the diff shows none.
 git -C "$SRC" checkout -q "$V1" -- .
 publish
@@ -274,8 +275,12 @@ pass "update shows the diff, changes nothing without a yes, and pins the tip or 
 # --- 5. switches, seen from a worktree too ---------------------------------------------
 P="$WORK/proj"
 git init -q "$P"
-git -C "$P" commit -q --allow-empty -m init
+mkdir -p "$P/.claude/commands"
+cp "$REPO_ROOT"/template/.claude/commands/cdd-*.md "$P/.claude/commands/"
+git -C "$P" add -A
+git -C "$P" commit -q -m init
 git -C "$P" worktree add -q -b feat "$WORK/proj-feat"
+git clone -q "$P" "$WORK/other"
 files_are() {  # files_are <dir> <expected output> <what>
   ext "$1" "" files cdd-plan
   [[ $RC -eq 0 && "$OUT" == "$2" ]] || fail "$3 (exit $RC); expected '$2', got '$OUT'"
@@ -286,40 +291,61 @@ ext "$P" "" enable nothere
 ext "$WORK/plain" "" enable diagram
 [[ $RC -ne 0 && "$(wc -l <<<"$OUT")" -eq 1 ]] || fail "enable outside a repo should be a one-line error: $OUT"
 ext "$P" "" enable good
-files_are "$WORK/proj-feat" "personal $EXTS/good/cdd-plan.md" "a project switch does not reach its worktree"
+files_are "$WORK/proj-feat" "personal $EXTS/projects/proj/good/cdd-plan.md" "a project switch does not reach its worktree"
+files_are "$WORK/other" "" "a project switch reaches another project"
 ext "$P" "" list; has "on (this project)" "list"
 ext "$P" "" disable good
+[[ -z "$(ls -A "$EXTS/projects/proj")" ]] || fail "disable of a package that is off globally left something behind"
 ext "$P" "" enable good --global
+files_are "$P" "personal $EXTS/global/good/cdd-plan.md" "on everywhere does not reach a project"
+ext "$P" "" disable good
 files_are "$WORK/proj-feat" "" "off in one project does not beat on everywhere"
 ext "$P" "" list; has "good  acme/cdd-ext-good@${GOOD:0:7}  off (this project)" "list"
 has "diagram  acme/cdd-ext-diagram@${V1:0:7}  off" "list"
-git init -q "$WORK/other"
-files_are "$WORK/other" "personal $EXTS/good/cdd-plan.md" "on everywhere does not reach another project"
+files_are "$WORK/other" "personal $EXTS/global/good/cdd-plan.md" "off in one project reached another"
 ext "$WORK/plain" "" list; has "on (everywhere)" "list outside a repo"
+ext "$P" "" enable good
+files_are "$P" "personal $EXTS/projects/proj/good/cdd-plan.md" "enable did not clear the project's off switch"
 ext "$P" "" files cdd-implement
 [[ $RC -eq 0 && -z "$OUT" ]] || fail "files for a command no package extends printed: $OUT"
 ext "$P" "" files ../x
 (( RC == 2 )) || fail "files accepted a bad command name"
+mkdir "$EXTS/projects/proj/mine"
+ln -s good "$PKGS/mine"
+ext "$P" "" enable mine
+[[ $RC -ne 0 && -z "$(ls -A "$EXTS/projects/proj/mine")" ]] || fail "enable wrote into the user's own folder: $OUT"
+has "is not a link" "enable over the user's own folder"
+rm -r "$EXTS/projects/proj/mine" "$PKGS/mine"
 pass "a package runs only where it is on; a project's switch beats the global one, in worktrees too"
 
 # --- 6. import and the layers --------------------------------------------------------
-ext "$P" "" enable good
 ext "$P" "" enable diagram
 ext "$P" "" import good
 (( RC == 0 )) || fail "import failed: $OUT"
-diff -r "$EXTS/good" "$P/.cdd/extensions/good" >/dev/null || fail "import did not copy the package and its source"
+diff -r "$PKGS/good" "$P/.cdd/extensions/good" >/dev/null || fail "import did not copy the package and its source"
 ext "$P" "" import good
 (( RC != 0 )) || fail "import overwrote uncommitted files"
+git -C "$P" config status.showUntrackedFiles no
+ext "$P" "" import good
+(( RC != 0 )) || fail "import overwrote untracked files that git status was set to hide"
+git -C "$P" config --unset status.showUntrackedFiles
+printf '## Explore\n' > "$P/.cdd/extensions/cdd-plan.md"
 git -C "$P" add .cdd
-git -C "$P" commit -q -m adopt
+git -C "$P" commit -q -m import
 ext "$P" "" import good
 (( RC == 0 )) || fail "import over a committed copy failed: $OUT"
-files_are "$P" "adopted $P/.cdd/extensions/good/cdd-plan.md
-personal $EXTS/diagram/cdd-plan.md" "adopted before personal, and only the adopted copy of a shared name"
+printf '## Explore\n' > "$EXTS/global/cdd-plan.md"
+printf '## Explore\n' > "$EXTS/projects/proj/cdd-plan.md"
+files_are "$P" "project $P/.cdd/extensions/cdd-plan.md
+project $P/.cdd/extensions/good/cdd-plan.md
+personal $EXTS/global/cdd-plan.md
+personal $EXTS/projects/proj/cdd-plan.md
+personal $EXTS/projects/proj/diagram/cdd-plan.md" "project before personal, own files before packages, and only the project's copy of a shared name"
+ext "$P" "" disable good; has "own copy still runs" "disable of a package the project has too"
 ext "$P" "" list
-has "good  acme/cdd-ext-good@${GOOD:0:7}  adopted" "list"
-has "not used here: the project's adopted copy runs" "list"
-pass "import copies files and source, never over uncommitted work; the adopted copy wins and runs first"
+has "good  acme/cdd-ext-good@${GOOD:0:7}  project extension" "list"
+has "not used here: the project's own copy runs" "list"
+pass "import copies files and source, never over uncommitted work; the project's files run first, then the user's own, then packages"
 
 # --- 7. order ------------------------------------------------------------------------
 # '-' and digits sort differently in many locales; C order is a-b, a1, ab.
@@ -327,53 +353,91 @@ for n in ab a-b a1; do install_package "$n" cdd-plan; ext "$P" "" enable "$n"; d
 order_is() {  # order_is <layer> <expected names> <what>
   local got
   ext "$P" "" files cdd-plan
-  got="$(awk -v l="$1" '$1 == l { n = split($2, p, "/"); printf "%s ", p[n-1] }' <<<"$OUT")"
-  [[ "$got" == "$2 " ]] || fail "$3; expected '$2', got '$got'"
+  got="$(awk -v l="$1" '$1 == l { n = split($2, p, "/"); if (p[n-1] !~ /^(extensions|global|proj)$/) printf "%s ", p[n-1] }' <<<"$OUT")"
+  [[ "$got" == "${2:+$2 }" ]] || fail "$3; expected '$2', got '$got'"
 }
 order_is personal "a-b a1 ab diagram" "the default order is not C-locale alphabetical"
 if grep -qx en_US.utf8 < <(locale -a 2>/dev/null); then
   LC_ALL=en_US.utf8 order_is personal "a-b a1 ab diagram" "the locale changed the order"
 fi
 ext "$P" "" order --global diagram unknown ab
+[[ "$(cat "$EXTS/global/order")" == "diagram
+unknown
+ab" ]] || fail "the order file does not hold one name per line: $(cat "$EXTS/global/order")"
 order_is personal "diagram ab a-b a1" "the global order"
 ext "$P" "" order a1
-order_is personal "a1 a-b ab diagram" "the project's order does not override the global one"
+order_is personal "a1 a-b ab diagram" "the project's order does not replace the global one"
 ext "$P" "" order
 order_is personal "diagram ab a-b a1" "clearing the project's order"
 for n in ab a1; do ext "$P" "" import "$n"; done
-order_is adopted "a1 ab good" "the adopted default order"
+order_is project "a1 ab good" "the default order of the project's packages"
 printf '# the team order\ngood  # first\nab\n' > "$P/.cdd/extensions/order"
-order_is adopted "good ab a1" "the committed order file"
+order_is project "good ab a1" "the committed order file"
 order_is personal "diagram a-b" "the committed order file changed the personal order"
 pass "alphabetical by default; cdd-extensions order and the committed order file each order their own layer"
 
-# --- 8. missing and removed packages ---------------------------------------------------
-rm -rf "$EXTS/a-b"
-order_is personal "diagram" "a missing package was not skipped"
-[[ $RC -eq 0 ]] || fail "a missing package made files fail"
-ext "$P" "" list; has "a-b  -  enabled, not installed" "list"
+# --- 8. what files reports -----------------------------------------------------------------
+# A project's own file with a step, by title and by number, an unknown heading, and one that
+# exists only inside a code block of the command (the plan file's schema).
+cat > "$P/.cdd/extensions/cdd-plan.md" <<'EOF'
+## Explore
+## 9. Research
+## Nowhere
+## File map
+```bash
+## a comment, not a heading
+```
+EOF
+ext "$P" "" files cdd-plan
+[[ "$(grep '^note ' <<<"$OUT")" == "note the heading \"Nowhere\" in $P/.cdd/extensions/cdd-plan.md names no step of cdd-plan
+note the heading \"File map\" in $P/.cdd/extensions/cdd-plan.md names no step of cdd-plan" ]] \
+  || fail "files should report exactly the two headings that name no step: $OUT"
+# The issue-driven step titles carry a letter or a word after the number.
+printf '## Resolve the issue (issue-driven mode)\n## Scope the given task (intent-driven and issue-driven modes)\n' \
+  > "$P/.cdd/extensions/cdd-next-step.md"
+ext "$P" "" files cdd-next-step
+[[ "$OUT" == "project $P/.cdd/extensions/cdd-next-step.md" ]] || fail "files did not match numbered step titles: $OUT"
+git init -q "$WORK/bare-project"
+ext "$WORK/bare-project" "" files cdd-plan
+has "were not checked: no .claude/commands/cdd-plan.md here" "files checked headings against nothing"
+rm "$EXTS/global/cdd-plan.md" "$EXTS/projects/proj/cdd-plan.md"
+rm -rf "$PKGS/a-b"
+ext "$P" "" files cdd-plan
+[[ $RC -eq 0 ]] || fail "a broken link made files fail"
+has "note $EXTS/projects/proj/a-b is a broken link" "files did not report a broken link"
+ext "$P" "" list; has "broken link: $EXTS/projects/proj/a-b" "list"
+mkdir -p "$P/.cdd/extensions/My_Steps" "$EXTS/global/byhand"
+printf '## Explore\n' > "$EXTS/global/byhand/cdd-plan.md"
+ln -s ../packages/diagram "$EXTS/global/alias"
+ext "$P" "" files cdd-plan
+has "note $P/.cdd/extensions/My_Steps does not run: 'My_Steps' is not a package name" "files dropped a folder silently"
+for n in byhand alias; do
+  has "note $EXTS/global/$n does not run: it is not a link to packages/$n" "files did not report $n"
+  grep -q "^personal .*/$n/" <<<"$OUT" && fail "files followed $n, which switches on no package of that name"
+done
+rm -r "$P/.cdd/extensions/My_Steps" "$EXTS/global/byhand" "$EXTS/global/alias"
+pass "files reports, in one line each, a heading that names no step, a broken link and anything else that cannot run"
+
+# --- 9. remove, and what an old link may switch on ---------------------------------------
+ext "$WORK/other" "" disable good
+ext "$WORK/other" "" enable diagram
+mkdir "$WORK/dotfiles"
+ln -s "$WORK/dotfiles" "$EXTS/projects/good"   # a project's folder, not a switch
 ext "$P" "" remove good
-[[ ! -e "$EXTS/good" ]] || fail "remove left the package"
-has "git rm -r .cdd/extensions/good" "remove did not mention the adopted copy"
-git config --global --get cdd.ext-good >/dev/null && fail "remove left the global switch"
-git -C "$P" config --local --get cdd.ext-good >/dev/null && fail "remove left the project's switch"
-order_is adopted "good ab a1" "remove touched the adopted copy"
-pass "a missing package is skipped silently; remove clears the switches and leaves adopted copies"
-
-# --- 9. a switch left behind in another project -------------------------------------------
-ext "$WORK/other" "" enable diagram
+[[ -L "$EXTS/projects/good" ]] || fail "remove deleted a project's folder named like the package"
+rm "$EXTS/projects/good"
+[[ ! -e "$PKGS/good" ]] || fail "remove left the package"
+has "git rm -r .cdd/extensions/good" "remove did not mention the project's own copy"
+order_is project "good ab a1" "remove touched the project's own copy"
 ext "$P" "" remove diagram
-ext "$P" $'y\n' add "acme/cdd-ext-diagram@$V1"
-has "an earlier install's switches included" "add did not say that old switches still count"
-files_are "$WORK/other" "personal $EXTS/diagram/cdd-plan.md" "the same repo, added again, lost its switch"
-ext "$P" "" remove diagram
-simple_package diagram cdd-plan
-ext "$P" $'y\n' add "acme/diagram@$SHA"
-installed diagram || fail "setup: could not install the other diagram package: $OUT"
-files_are "$WORK/other" "" "a switch made for one repo turned on another of the same name"
-ext "$WORK/other" "" list; has "diagram  acme/diagram@${SHA:0:7}  off" "list"
-ext "$WORK/other" "" enable diagram
-files_are "$WORK/other" "personal $EXTS/diagram/cdd-plan.md" "enable did not replace the old switch"
-pass "a switch belongs to one repo: another package of the same name stays off until enabled"
+left="$(find "$EXTS/global" "$EXTS/projects" -name 'good*' -o -name 'diagram*')"
+[[ -z "$left" ]] || fail "remove left switches: $left"
+# a-b was deleted by hand above, so its link is still there.
+simple_package cdd-ext-a-b cdd-plan
+ext "$P" $'y\n' add "acme/cdd-ext-a-b@$SHA"
+installed a-b || fail "setup: could not install the other a-b package: $OUT"
+has "It runs nowhere yet" "add did not say the package is off"
+order_is personal "" "a link left behind switched on a newly added package"
+pass "remove clears every project's switches and leaves the project's own copy; add never inherits a switch"
 
-echo "all extension package checks passed"
+echo "all extension checks passed"

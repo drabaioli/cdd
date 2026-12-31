@@ -118,16 +118,16 @@ Either form wires `~/.bashrc` and `~/.zshrc` (idempotent); open a new shell afte
 
 ### Extension packages
 
-`cdd-extensions`, installed with the helpers, adds steps other people have written to the CDD commands: a diagram of each plan, say, or an alert on your phone when one is ready. A package is a GitHub repo, pinned to a full commit SHA:
+`cdd-extensions`, installed with the helpers, adds steps other people have written to the CDD commands: a diagram of each plan, say, or an alert on your phone when one is ready. A package is a GitHub repo, pinned to a full commit SHA. It runs for you alone until you import it into a project:
 
 ```bash
 cdd-extensions add <owner>/<repo>@<commit>   # shows it, has Claude review it, then asks
 cdd-extensions enable <name> --global        # run it for you in every project (without --global: this one)
-cdd-extensions import <name>                 # or copy it into this project, for the team to review and commit
+cdd-extensions import <name>                 # copy it into this project, for the team to review and commit
 cdd-extensions list                          # what is installed, and what runs here
 ```
 
-`cdd-extensions --help` lists the rest. **A package runs with your Claude session's permissions, and the review is only advice: install what you trust.** How packages behave: process doc §2.19.
+`cdd-extensions --help` lists the rest. **A package runs with your Claude session's permissions, and the review is only advice: install what you trust.** How extensions behave: process doc §2.19. To write your own: [Extension packages](doc/features/extension-packages.md).
 
 ## Questions?
 

@@ -1,6 +1,6 @@
 # The shared shell helpers (`cdd-worktree`, `cdd-state`, `cdd-extensions`)
 
-How the project-independent helpers — `tools/cdd-worktree.sh` (worktree lifecycle, process doc §2.8), `tools/cdd-state.sh` (per-task state record, process doc §2.13) and `tools/cdd-extensions.sh` (extension packages, process doc §2.19) — are installed, wired into shells, and kept compatible with every project from a single copy. The workflow-level contracts live in the process doc; this document carries the implementation mechanics. The scripts' own comments are the finest-grained reference.
+How the project-independent helpers — `tools/cdd-worktree.sh` (worktree lifecycle, process doc §2.8), `tools/cdd-state.sh` (per-task state record, process doc §2.13) and `tools/cdd-extensions.sh` (command extensions, process doc §2.19) — are installed, wired into shells, and kept compatible with every project from a single copy. The workflow-level contracts live in the process doc; this document carries the implementation mechanics. The scripts' own comments are the finest-grained reference.
 
 ## Install model
 
@@ -282,21 +282,26 @@ The up-front permission check (`cdd-worktree-undeletable`) covers the worktree a
 
 Pinned by `scripts/retrofit-at-stop-assert.sh`.
 
-## Extension packages (`cdd-extensions`)
+## Command extensions (`cdd-extensions`)
 
-`cdd-extensions` manages the packages of process doc §2.19; why it works this way: [ADR 0051](adr/0051-share-command-extensions-as-packages.md). Usage: `cdd-extensions --help`.
+`cdd-extensions` manages the extensions and packages of process doc §2.19; why it works this way: [ADR 0051](adr/0051-share-command-extensions-as-packages.md). Usage: `cdd-extensions --help`. Writing a package: [Extension packages](../features/extension-packages.md).
 
-**Where things are.**
+**Where things are.** Project extensions are in the repo, personal ones in the user's home:
 
-| What | Where |
-| ---- | ----- |
-| Installed package | `~/.cdd/extensions/<name>/`, its source in `.cdd-source` as one line, `<owner>/<repo>@<sha>` |
-| Adopted package | `<project>/.cdd/extensions/<name>/`, the same files, committed |
-| Switch | git config `cdd.ext-<name>`: the `<owner>/<repo>` it is on for, or `off`; local over global, so a clone's worktrees share it |
-| Personal order | git config `cdd.extOrder`, names separated by spaces, local over global |
-| Adopted order | `<project>/.cdd/extensions/order`, one name per line, `#` comments, edited by hand |
+| Path | What |
+| ---- | ---- |
+| `<repo>/.cdd/extensions/cdd-<command>.md` | the project's own extension file |
+| `<repo>/.cdd/extensions/<name>/` | an imported package, committed |
+| `<repo>/.cdd/extensions/order` | the order of the imported packages, edited by hand |
+| `~/.cdd/extensions/packages/<name>/` | a downloaded package, its source in `.cdd-source` as one line, `<owner>/<repo>@<sha>`; not active by itself |
+| `~/.cdd/extensions/global/` | what the user has on in every project |
+| `~/.cdd/extensions/projects/<project>/` | what the user has on in one project |
 
-`<name>` is the repo's name without a leading `cdd-ext-`, and must match `^[a-z0-9][a-z0-9-]*$`, because git config variable names allow little else; `order` is reserved for the adopted order file.
+`global/` and `projects/<project>/` each hold the user's hand-written `cdd-<command>.md` files, a relative link `<name>` per package switched on, and an optional `order` file. An `order` file has one name per line, with `#` comments. `projects/<project>/<name>.off` turns a global package off there. `<project>` is the main worktree's folder name, as for handoffs, so a project's worktrees share it, and so do two clones with the same folder name.
+
+`<name>` is the repo's name without a leading `cdd-ext-`, and must match `^[a-z0-9][a-z0-9-]*$`. With no dot in it, it cannot clash with an extension or `.off` file; `order` is the one name reserved.
+
+**Switches.** `enable` makes the link and clears the project's `.off` file; `disable` removes the link and, where the package is on globally, writes the `.off` file; a package off only because it was never on globally is switched on by a later `enable --global`. Only a link to the package of the same name counts as a switch. `remove` deletes the package with its links and `.off` files in every project. `add` clears them too before installing, so links left by a package deleted by hand never switch on a new one of that name.
 
 **Fetch.** `add` and `update` make a full bare clone. A shallow fetch of the SHA would accept a fork's commit, `--filter` may fetch a missing commit on demand, and `--mirror` brings in `refs/pull/*`. The SHA must be a commit that `for-each-ref --contains` finds on a branch or tag.
 
@@ -304,11 +309,13 @@ Pinned by `scripts/retrofit-at-stop-assert.sh`.
 
 **Review.** One `claude -p` call on Sonnet with the whole package (and the diff, on `update`) on stdin, run from an empty directory: `--tools ""` and `--disallowedTools "mcp__*"` leave it no tool, `--safe-mode` drops the user's own `CLAUDE.md`, hooks and plugins while keeping their login. Any failure, including a `claude` too old for these flags, prints `Not reviewed: <reason>` and goes on to the question. Only `y` or `yes` installs; end of input is a no.
 
-**Install.** Everything is staged in `~/.cdd/extensions/.tmp.*`, so installing is a rename and a refusal leaves nothing behind.
+**Install.** Everything is staged in `~/.cdd/extensions/packages/.tmp.*`, so installing is a rename and a refusal leaves nothing behind. An update renames the new version into place, so links stay valid.
 
-**`files <command>`.** The query the commands run: one `<adopted|personal> <absolute path>` line per file to follow, in order, or nothing, with exit 0 either way. A personal package is listed when its switch names the repo it was installed from, it has that command's file and no adopted package has its name. The project's own file is not listed; commands read it directly, so an install without `cdd-extensions` still follows it.
+**`files <command>`.** The query the commands run. It prints one `<project|personal> <absolute path>` line per file to follow and one `note <text>` line per problem, or nothing, with exit 0 either way. The order: the project's own file, its packages, the user's global file, their file for this project, their packages. A personal package is skipped where the project has a copy of the same name; `list` says so. A note reports a broken link, a folder or link that switches on no package, a folder whose name no package can have, or a `##` heading that is not a step title in the project's `.claude/commands/<command>.md`; titles compare without step numbers, and headings inside code blocks do not count.
 
-**Order.** One function orders both layers: listed names first, the rest in C-locale order, unknown names ignored.
+**Order.** One function orders both kinds: listed names first, the rest in C-locale order, unknown names ignored. A project's `order` file replaces the user's global one.
+
+**Permissions.** The shipped `Read(~/.cdd/extensions/**)` covers a file reached through a link only when the link's target is also in there (tested on Claude Code 2.1.358), which `packages/` is.
 
 Pinned by `scripts/ext-assert.sh`.
 

@@ -1,21 +1,26 @@
 #!/usr/bin/env bash
-# CDD extension packages: install, switch on, order and adopt extra steps for the shipped
-# CDD commands (process doc §2.19, ADR 0051). Mechanics: doc/architecture/shell-helpers.md.
+# CDD extensions: extra steps for the shipped CDD commands. Installs, switches on, orders and
+# shares extension packages, and tells a command which extension files to follow (process doc
+# §2.19, ADR 0051). Writing one: doc/features/extension-packages.md. Mechanics:
+# doc/architecture/shell-helpers.md.
 #
 # Usage:
 #   cdd-extensions add <owner>/<repo>@<commit>    show a GitHub package, have Claude review it, ask, install
 #   cdd-extensions update <name> [<commit>]       the same for a newer (or named) commit, with the diff
-#   cdd-extensions remove <name>                  uninstall it from this machine
+#   cdd-extensions remove <name>                  uninstall it, and switch it off everywhere
 #   cdd-extensions enable <name> [--global]       switch it on in this project, or in every project
-#   cdd-extensions disable <name> [--global]      switch it off (a project's switch beats the global one)
+#   cdd-extensions disable <name> [--global]      switch it off in this project, or globally
 #   cdd-extensions import <name>                  copy it into this project, for the team to commit
 #   cdd-extensions order [--global] [<name>...]   run your packages in this order; no names: alphabetical
 #   cdd-extensions list                           every package, its source and whether it runs here
-#   cdd-extensions files <command>                the package files <command> follows, one
-#                                                 `<adopted|personal> <path>` line each, in order
+#   cdd-extensions files <command>                the extension files <command> follows, in order: one
+#                                                 `<project|personal> <path>` line each, and a
+#                                                 `note <text>` line for each problem
 #
 # A package is a GitHub repo of plain text files with at least one cdd-<command>.md at its
 # root. Its name is the repo's, without a leading `cdd-ext-`. <commit> is a full 40-digit SHA.
+# Your own cdd-<command>.md files go in ~/.cdd/extensions/global/ or
+# ~/.cdd/extensions/projects/<project>/.
 #
 # Installed by `tools/cdd-worktree.sh install`, beside cdd-state.sh.
 
@@ -25,6 +30,10 @@ set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/cdd-state.sh" || exit 1
 
 EXT_DIR="$HOME/.cdd/extensions"
+PACKAGES="$EXT_DIR/packages"
+GLOBAL="$EXT_DIR/global"
+TOP=""    # the project's top level, empty outside one
+HERE=""   # the user's folder for this project, empty outside one
 NAME_RE='^[a-z0-9][a-z0-9-]*$'
 SHA_RE='^[0-9a-f]{40}$'
 MAX_BYTES=102400
@@ -33,7 +42,7 @@ WORK=""
 die() { echo "cdd-extensions: $*" >&2; exit 1; }
 
 usage() {
-  sed -n '/^# Usage:/,/^# root\./p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '/^# Usage:/,/^# ~.*<project>/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 usage_error() { usage >&2; exit 2; }
@@ -41,11 +50,16 @@ usage_error() { usage >&2; exit 2; }
 check_name() {
   [[ "$1" =~ $NAME_RE ]] \
     || die "'$1' is not a package name (lowercase letters, digits and '-', starting with a letter or digit)."
-  # .cdd/extensions/order is the adopted packages' order file.
+  # Each folder that holds packages or links to them may hold an `order` file. Its other files
+  # have a dot in their name, which a package's cannot.
   [[ "$1" != order ]] || die "'order' is reserved and cannot be a package name."
 }
 
-project_top() { git rev-parse --show-toplevel 2>/dev/null; }
+# The user's folder is named as the handoff folder is, so a project's worktrees share it.
+find_project() {
+  TOP="$(git rev-parse --show-toplevel 2>/dev/null)" || return 0
+  HERE="$EXT_DIR/projects/$(basename "$(cdd-state-main-worktree)")"
+}
 
 # order_names <list>: the names on stdin, those in <list> first and in its order, the rest in
 # C-locale order.
@@ -59,48 +73,71 @@ order_names() {
     }'
 }
 
-# package_names <dir>: the package directories in it.
-package_names() {
+# exists <path>: true for a broken link too.
+exists() { [[ -e "$1" || -L "$1" ]]; }
+is_broken() { [[ -L "$1" && ! -e "$1" ]]; }
+
+# names_in <dir>: the packages in it, or linked from it, broken links included.
+names_in() {
   local d name
-  for d in "$1"/*/; do
-    name="$(basename "$d")"
-    [[ -d "$d" && "$name" =~ $NAME_RE ]] && printf '%s\n' "$name"
+  for d in "$1"/*; do
+    name="${d##*/}"
+    [[ -d "$d" || -L "$d" ]] && [[ "$name" =~ $NAME_RE && "$name" != order ]] && printf '%s\n' "$name"
   done
 }
 
-adopted_names() {  # adopted_names <project top>
-  local listed=""
-  [[ -n "$1" ]] || return 0
-  [[ -f "$1/.cdd/extensions/order" ]] && listed="$(sed 's/#.*//' "$1/.cdd/extensions/order")"
-  package_names "$1/.cdd/extensions" | order_names "$listed"
+# read_order <order file>
+read_order() { [[ ! -f "$1" ]] || sed 's/#.*//' "$1"; }
+
+project_names() {
+  [[ -z "$TOP" ]] || names_in "$TOP/.cdd/extensions" | order_names "$(read_order "$TOP/.cdd/extensions/order")"
 }
 
-# Every package installed here or switched on, in the user's order.
+# Every package installed or switched on here, in the user's order.
 personal_names() {
-  { package_names "$EXT_DIR"
-    git config --name-only --get-regexp '^cdd\.ext-' | sed 's/^cdd\.ext-//'
-  } | order_names "$(git config --get cdd.extOrder)"
+  local order="$GLOBAL/order"
+  [[ -n "$HERE" && -f "$HERE/order" ]] && order="$HERE/order"
+  { names_in "$PACKAGES"
+    names_in "$GLOBAL"
+    [[ -z "$HERE" ]] || names_in "$HERE"
+  } | order_names "$(read_order "$order")"
 }
 
-# repo_of <name>: the <owner>/<repo> an installed package came from.
-repo_of() {
-  local source
-  source="$(cat "$EXT_DIR/$1/.cdd-source" 2>/dev/null)" && printf '%s\n' "${source%@*}"
+# link_of <name>: the link that switches it on here, this project's before the global one.
+link_of() {
+  if [[ -n "$HERE" ]]; then
+    [[ ! -e "$HERE/$1.off" ]] || return 1
+    ! exists "$HERE/$1" || { printf '%s\n' "$HERE/$1"; return 0; }
+  fi
+  exists "$GLOBAL/$1" && printf '%s\n' "$GLOBAL/$1"
 }
 
-# A switch holds the <owner>/<repo> it was made for, or `off`, so that another owner's package
-# of the same name stays off.
-is_on() {
-  local repo
-  repo="$(repo_of "$1")" && [[ "$(git config --get "cdd.ext-$1")" == "$repo" ]]
+# is_switch <link> <name>: only a link to the package of that name switches it on. Anything else
+# would keep running, or start to, whatever `remove` and `add` say.
+is_switch() { [[ -L "$1" && "$1" -ef "$PACKAGES/$2" ]]; }
+
+# say_own_copy <name>: the project's own copy runs whatever the user's switches say.
+say_own_copy() {
+  [[ -z "$TOP" || ! -d "$TOP/.cdd/extensions/$1" ]] \
+    || echo "This project's own copy still runs; remove it with: git rm -r .cdd/extensions/$1"
+}
+
+# clear_switches <name>: delete its links and .off files, in every project.
+clear_switches() {
+  local dir
+  for dir in "$GLOBAL" "$EXT_DIR"/projects/*; do
+    [[ ! -d "$dir" ]] \
+      || find "$dir/" -mindepth 1 -maxdepth 1 \( -type l -name "$1" -o -type f -name "$1.off" \) -exec rm -f {} + \
+      || die "could not switch $1 off everywhere."
+  done
 }
 
 # --- Fetching and showing a package -------------------------------------------
 
 make_work_dir() {
-  mkdir -p "$EXT_DIR" || exit 1
+  mkdir -p "$PACKAGES" || exit 1
   # Beside the installs, so that installing is a rename.
-  WORK="$(mktemp -d "$EXT_DIR/.tmp.XXXXXX")" || exit 1
+  WORK="$(mktemp -d "$PACKAGES/.tmp.XXXXXX")" || exit 1
   trap 'rm -rf "$WORK"' EXIT
   mkdir "$WORK/new" "$WORK/empty" || exit 1
 }
@@ -247,7 +284,7 @@ cmd_add() {
   name="${repo#*/}"
   name="${name#cdd-ext-}"
   check_name "$name"
-  [[ ! -e "$EXT_DIR/$name" ]] || die "$name is already installed ($(cat "$EXT_DIR/$name/.cdd-source")); use: cdd-extensions update $name"
+  ! exists "$PACKAGES/$name" || die "$name is already installed: $(source_of "$PACKAGES/$name"); use: cdd-extensions update $name"
 
   make_work_dir
   fetch_repo "$repo"
@@ -261,17 +298,20 @@ cmd_add() {
   echo
   confirm "Install $name at $sha?" || { echo "Nothing installed."; return 1; }
   printf '%s@%s\n' "$repo" "$sha" > "$WORK/new/.cdd-source" || die "could not record the source."
-  mv "$WORK/new" "$EXT_DIR/$name" || die "could not install $name."
-  echo "Installed $name. It runs only where $repo is switched on, an earlier install's switches included. Switch it on with: cdd-extensions enable $name (this project) or cdd-extensions enable $name --global"
+  # Links left by a package deleted by hand would switch this one on unasked.
+  clear_switches "$name"
+  mv "$WORK/new" "$PACKAGES/$name" || die "could not install $name."
+  echo "Installed $name. It runs nowhere yet; switch it on with: cdd-extensions enable $name (this project) or cdd-extensions enable $name --global"
 }
 
 cmd_update() {
   local name="${1:-}" sha="${2:-}" source repo old
   [[ $# -eq 1 || $# -eq 2 ]] || usage_error
   check_name "$name"
-  [[ -d "$EXT_DIR/$name" ]] || die "$name is not installed."
+  [[ -d "$PACKAGES/$name" ]] || die "$name is not installed."
   [[ -z "$sha" || "$sha" =~ $SHA_RE ]] || die "'$sha' is not a full commit SHA (40 lowercase hex digits)."
-  source="$(cat "$EXT_DIR/$name/.cdd-source")" || exit 1
+  source="$(cat "$PACKAGES/$name/.cdd-source" 2>/dev/null)" \
+    || die "$name has no recorded source, so there is nothing to update it from."
   repo="${source%@*}"
   old="${source##*@}"
 
@@ -289,7 +329,7 @@ cmd_update() {
   extract_package "$sha"
   render_package
   # diff exits 1 on a difference, 2 on trouble. -a: a NUL would make it print no diff at all.
-  ( cd "$WORK" && ln -s "$EXT_DIR/$name" installed \
+  ( cd "$WORK" && ln -s "$PACKAGES/$name" installed \
       && { diff -aruN -x .cdd-source installed/ new/ || [[ $? -eq 1 ]]; } ) > "$WORK/diff.raw" \
     || die "could not compare $name with the installed version."
   reveal < "$WORK/diff.raw" > "$WORK/diff" || die "could not show the diff."
@@ -301,78 +341,111 @@ cmd_update() {
   echo
   confirm "Update $name from $old to $sha?" || { echo "Nothing changed."; return 1; }
   printf '%s@%s\n' "$repo" "$sha" > "$WORK/new/.cdd-source" || die "could not record the source."
-  mv "$EXT_DIR/$name" "$WORK/old" || die "could not replace $name."
-  if ! mv "$WORK/new" "$EXT_DIR/$name"; then
-    mv "$WORK/old" "$EXT_DIR/$name"
+  mv "$PACKAGES/$name" "$WORK/old" || die "could not replace $name."
+  if ! mv "$WORK/new" "$PACKAGES/$name"; then
+    mv "$WORK/old" "$PACKAGES/$name"
     die "could not update $name; the installed version is unchanged."
   fi
-  echo "Updated $name to $sha. A project's adopted copy changes only with: cdd-extensions import $name"
+  echo "Updated $name to $sha. A project's own copy changes only with: cdd-extensions import $name"
 }
 
 cmd_remove() {
-  local name="${1:-}" top
+  local name="${1:-}"
   [[ $# -eq 1 ]] || usage_error
   check_name "$name"
-  if [[ -d "$EXT_DIR/$name" ]]; then
-    rm -rf "${EXT_DIR:?}/$name" || die "could not remove $name."
-    echo "Removed $name."
+  clear_switches "$name"
+  if exists "$PACKAGES/$name"; then
+    rm -rf "${PACKAGES:?}/${name:?}" || die "could not remove $name."
+    echo "Removed $name; it is off in every project."
   else
-    echo "$name is not installed; clearing its switches."
+    echo "$name is not installed; cleared any links to it."
   fi
-  top="$(project_top)"
-  # Exit 5: there was no such switch.
-  git config --global --unset-all "cdd.ext-$name" || [[ $? -eq 5 ]] || die "could not clear the global switch."
-  if [[ -n "$top" ]]; then
-    git config --local --unset-all "cdd.ext-$name" || [[ $? -eq 5 ]] || die "could not clear this project's switch."
-    [[ ! -d "$top/.cdd/extensions/$name" ]] \
-      || echo "This project's adopted copy still runs; remove it with: git rm -r .cdd/extensions/$name"
-  fi
+  say_own_copy "$name"
 }
 
-# switch <on|off> <args>...: enable and disable.
-switch() {
-  local value="$1" scope=--local name="" arg where="this project"
-  shift
+# parse_switch <args>...: sets NAME and DIR, the folder the switch is made in.
+parse_switch() {
+  local arg
+  NAME=""
+  DIR="$HERE"
   for arg in "$@"; do
     case "$arg" in
-      --global) scope=--global; where="every project" ;;
+      --global) DIR="$GLOBAL" ;;
       -*)       usage_error ;;
-      *)        [[ -z "$name" ]] || usage_error; name="$arg" ;;
+      *)        [[ -z "$NAME" ]] || usage_error; NAME="$arg" ;;
     esac
   done
-  [[ -n "$name" ]] || usage_error
-  check_name "$name"
-  if [[ "$value" == on ]]; then
-    value="$(repo_of "$name")" || die "$name is not installed; use: cdd-extensions add <owner>/<repo>@<commit>"
+  [[ -n "$NAME" ]] || usage_error
+  check_name "$NAME"
+  need_dir
+}
+
+need_dir() {
+  [[ -n "$DIR" ]] || die "not in a git repository; use --global, or run it in a project."
+  mkdir -p "$DIR" || exit 1
+}
+
+# unlink_package: remove the link $DIR/$NAME, if there is one.
+unlink_package() {
+  [[ -L "$DIR/$NAME" || ! -e "$DIR/$NAME" ]] || die "$DIR/$NAME is not a link; move or delete it yourself."
+  rm -f "${DIR:?}/${NAME:?}" || exit 1
+}
+
+cmd_enable() {
+  local packages=../../packages
+  parse_switch "$@"
+  [[ -d "$PACKAGES/$NAME" ]] || die "$NAME is not installed; use: cdd-extensions add <owner>/<repo>@<commit>"
+  [[ "$DIR" != "$GLOBAL" ]] || packages=../packages
+  unlink_package
+  ln -s "$packages/$NAME" "$DIR/$NAME" || exit 1
+  if [[ "$DIR" == "$GLOBAL" ]]; then
+    echo "$NAME is on in every project, except where it was switched off while on globally."
+  else
+    rm -f "${DIR:?}/${NAME:?}.off" || exit 1
+    echo "$NAME is on in this project."
   fi
-  [[ "$scope" == --global || -n "$(project_top)" ]] || die "not in a git repository; use --global, or run it in a project."
-  git config "$scope" "cdd.ext-$name" "$value" || exit 1
-  if [[ "$value" != off ]]; then echo "$name is on in $where."; else echo "$name is off in $where."; fi
+  say_own_copy "$NAME"
+}
+
+cmd_disable() {
+  parse_switch "$@"
+  unlink_package
+  if [[ "$DIR" == "$GLOBAL" ]]; then
+    echo "$NAME is off, except in projects where it was switched on by itself."
+  else
+    if exists "$GLOBAL/$NAME"; then
+      : > "$DIR/$NAME.off" || exit 1
+      echo "$NAME is off in this project."
+    else
+      echo "$NAME is off in this project; switching it on globally later would include this project."
+    fi
+  fi
+  say_own_copy "$NAME"
 }
 
 cmd_order() {
-  local scope=--local name
-  if [[ "${1:-}" == --global ]]; then scope=--global; shift; fi
+  local name
+  DIR="$HERE"
+  if [[ "${1:-}" == --global ]]; then DIR="$GLOBAL"; shift; fi
   for name in "$@"; do check_name "$name"; done
-  [[ "$scope" == --global || -n "$(project_top)" ]] || die "not in a git repository; use --global, or run it in a project."
+  need_dir
   if [[ $# -eq 0 ]]; then
-    git config "$scope" --unset-all cdd.extOrder || [[ $? -eq 5 ]] || exit 1
+    rm -f "${DIR:?}/order" || exit 1
   else
-    git config "$scope" cdd.extOrder "$*" || exit 1
+    printf '%s\n' "$@" > "$DIR/order" || exit 1
   fi
 }
 
 cmd_import() {
-  local name="${1:-}" top rel dirty
+  local name="${1:-}" rel dirty
   [[ $# -eq 1 ]] || usage_error
   check_name "$name"
-  [[ -d "$EXT_DIR/$name" ]] || die "$name is not installed; use: cdd-extensions add <owner>/<repo>@<commit>"
-  top="$(project_top)"
-  [[ -n "$top" ]] || die "not in a git repository."
+  [[ -d "$PACKAGES/$name" ]] || die "$name is not installed; use: cdd-extensions add <owner>/<repo>@<commit>"
+  [[ -n "$TOP" ]] || die "not in a git repository."
   rel=".cdd/extensions/$name"
-  dirty="$(git -C "$top" status --porcelain --ignored -- "$rel")" || exit 1
+  dirty="$(git -C "$TOP" status --porcelain --ignored --untracked-files=all -- "$rel")" || exit 1
   [[ -z "$dirty" ]] || die "$rel has uncommitted or ignored files; commit or remove them first."
-  if ! rm -rf "${top:?}/$rel" || ! mkdir -p "$top/.cdd/extensions" || ! cp -R "$EXT_DIR/$name" "$top/$rel"; then
+  if ! rm -rf "${TOP:?}/${rel:?}" || ! mkdir -p "$TOP/$rel" || ! cp -R "$PACKAGES/$name/." "$TOP/$rel"; then
     die "could not copy $name into $rel."
   fi
   echo "Copied $name to $rel. Review and commit it; it then runs for everyone on this project."
@@ -386,48 +459,104 @@ source_of() {
 }
 
 cmd_list() {
-  local top name repo state glob_on local_on
+  local name link state
   [[ $# -eq 0 ]] || usage_error
-  top="$(project_top)"
   while IFS= read -r name; do
-    printf '%s  %s  adopted\n' "$name" "$(source_of "$top/.cdd/extensions/$name")"
-  done < <(adopted_names "$top")
+    printf '%s  %s  project extension (runs for the whole team)\n' "$name" "$(source_of "$TOP/.cdd/extensions/$name")"
+  done < <(project_names)
   while IFS= read -r name; do
-    glob_on="$(git config --global --get "cdd.ext-$name" 2>/dev/null)"
-    local_on=""
-    [[ -z "$top" ]] || local_on="$(git config --local --get "cdd.ext-$name" 2>/dev/null)"
-    if [[ ! -d "$EXT_DIR/$name" ]]; then
-      [[ "${local_on:-$glob_on}" != off ]] && printf '%s  -  enabled, not installed\n' "$name"
-      continue
-    fi
-    repo="$(repo_of "$name")"
-    if [[ -n "$top" && -d "$top/.cdd/extensions/$name" ]]; then
-      state="not used here: the project's adopted copy runs"
-    elif is_on "$name"; then
-      state="on (everywhere)"
-      [[ "$glob_on" != "$repo" ]] && state="on (this project)"
-    else
+    link="$(link_of "$name")" || link=""
+    if [[ -n "$TOP" ]] && exists "$TOP/.cdd/extensions/$name"; then
+      state="not used here: the project's own copy runs"
+    elif [[ -z "$link" ]]; then
       state="off"
-      [[ "$glob_on" == "$repo" ]] && state="off (this project)"
+      exists "$GLOBAL/$name" && state="off (this project)"
+    elif is_broken "$link"; then
+      state="broken link: $link"
+    elif ! is_switch "$link" "$name"; then
+      state="off: $link is not a link to packages/$name"
+    elif [[ "$link" == "$GLOBAL/"* ]]; then
+      state="on (everywhere)"
+    else
+      state="on (this project)"
     fi
-    printf '%s  %s  %s\n' "$name" "$(source_of "$EXT_DIR/$name")" "$state"
+    printf '%s  %s  %s\n' "$name" "$(source_of "$PACKAGES/$name")" "$state"
   done < <(personal_names)
   return 0
 }
 
+# step_titles <file>: its `##` headings without their step number, code blocks left out.
+step_titles() {
+  awk '
+    { line = $0; sub(/^ */, "", line) }
+    fence != "" { if (index(line, fence) == 1 && line ~ /^(`+|~+)[ \r]*$/) fence = ""; next }
+    line ~ /^(```|~~~)/ { match(line, /^(`+|~+)/); fence = substr(line, 1, RLENGTH); next }
+    /^## / { sub(/^## +/, ""); sub(/^[0-9]+[a-z-]*\. +/, ""); sub(/[ \r]+$/, ""); print }
+  ' "$1"
+}
+
+# note_broken <path>: succeeds, with a note, when it is a broken link.
+note_broken() {
+  is_broken "$1" && echo "note $1 is a broken link, so it does not run"
+}
+
+# note_unusable <dir>: a note for each folder or broken link in it that no package can be named.
+note_unusable() {
+  local d name
+  for d in "$1"/*; do
+    name="${d##*/}"
+    [[ "$name" =~ $NAME_RE && "$name" != order ]] && continue
+    if [[ -d "$d" ]] || { is_broken "$d" && [[ "$name" != *.md ]]; }; then
+      echo "note $d does not run: '$name' is not a package name"
+    fi
+  done
+}
+
+# print_file <project|personal> <file> <command>: its line, if there is such a file, and a note
+# for each heading that names no step of the command.
+print_file() {
+  local steps="$TOP/.claude/commands/$3.md" titles title
+  note_broken "$2" && return
+  [[ -f "$2" ]] || return 0
+  printf '%s %s\n' "$1" "$2"
+  if [[ -z "$TOP" || ! -f "$steps" ]]; then
+    echo "note the headings of $2 were not checked: no .claude/commands/$3.md here"
+    return
+  fi
+  if ! steps="$(step_titles "$steps")" || ! titles="$(step_titles "$2")"; then
+    die "could not read the headings of $2."
+  fi
+  while IFS= read -r title; do
+    [[ -z "$title" ]] || grep -qxF -- "$title" <<<"$steps" \
+      || echo "note the heading \"$title\" in $2 names no step of $3"
+  done <<<"$titles"
+}
+
 cmd_files() {
-  local command="${1:-}" top name file
+  local command="${1:-}" name link
   [[ $# -eq 1 && "$command" =~ ^cdd-[a-z-]+$ ]] || usage_error
-  top="$(project_top)"
+  if [[ -n "$TOP" ]]; then
+    note_unusable "$TOP/.cdd/extensions"
+    print_file project "$TOP/.cdd/extensions/$command.md" "$command"
+    while IFS= read -r name; do
+      link="$TOP/.cdd/extensions/$name"
+      note_broken "$link" || print_file project "$link/$command.md" "$command"
+    done < <(project_names)
+  fi
+  note_unusable "$GLOBAL"
+  [[ -z "$HERE" ]] || note_unusable "$HERE"
+  print_file personal "$GLOBAL/$command.md" "$command"
+  [[ -z "$HERE" ]] || print_file personal "$HERE/$command.md" "$command"
   while IFS= read -r name; do
-    file="$top/.cdd/extensions/$name/$command.md"
-    [[ -f "$file" ]] && printf 'adopted %s\n' "$file"
-  done < <(adopted_names "$top")
-  while IFS= read -r name; do
-    file="$EXT_DIR/$name/$command.md"
-    # The project's adopted copy wins over a personal one of the same name.
-    [[ -n "$top" && -d "$top/.cdd/extensions/$name" ]] && continue
-    [[ -f "$file" ]] && is_on "$name" && printf 'personal %s\n' "$file"
+    # The project's own copy wins over a personal one of the same name.
+    [[ -n "$TOP" ]] && exists "$TOP/.cdd/extensions/$name" && continue
+    link="$(link_of "$name")" || continue
+    note_broken "$link" && continue
+    if is_switch "$link" "$name"; then
+      print_file personal "$link/$command.md" "$command"
+    else
+      echo "note $link does not run: it is not a link to packages/$name"
+    fi
   done < <(personal_names)
   return 0
 }
@@ -441,11 +570,8 @@ main() {
     *) usage_error ;;
   esac
   cdd-require cdd-extensions bash git jq || return 4
-  case "$verb" in
-    enable)  switch on "$@" ;;
-    disable) switch off "$@" ;;
-    *)       "cmd_$verb" "$@" ;;
-  esac
+  find_project
+  "cmd_$verb" "$@"
 }
 
 main "$@"
