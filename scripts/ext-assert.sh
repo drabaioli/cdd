@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Contract for `cdd-extensions`, command extensions and packages of them (process doc §2.19,
-# ADR 0051), offline: what `add` refuses, that content and findings come before the question and
-# nothing happens without a yes, `update`, the switches, the order, import, and what `files`
-# tells a command to follow and to report.
+# ADR 0051), offline: what `add` refuses, that the summary and findings come before the question,
+# the full text one step away, and nothing happens without a yes, `update`, the switches, the order,
+# import, what `files` tells a command to follow and to report, and the allow rules a package
+# declares: asked about, added and taken back.
 #
 # GitHub is redirected to local repos through git's own url.insteadOf, and `claude` is a stub
 # that records its arguments and stdin.
@@ -24,6 +25,8 @@ WORK="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$WORK"' EXIT
 
 export HOME="$WORK/home"
+# Inherited, either could reach the developer's real settings or pager.
+unset CLAUDE_CONFIG_DIR PAGER
 export GIT_CONFIG_SYSTEM=/dev/null
 export GIT_CONFIG_GLOBAL="$WORK/gitconfig"
 mkdir -p "$HOME" "$WORK/github/acme" "$WORK/bin" "$WORK/plain"
@@ -68,6 +71,7 @@ ext() {
   OUT="$(cd "$dir" && printf '%s' "$input" | bash "$REPO_ROOT/tools/cdd-extensions.sh" "$@" 2>&1)" || RC=$?
 }
 has() { grep -qF -- "$1" <<<"$OUT" || fail "$2; expected '$1' in: $OUT"; }
+hasnt() { ! grep -qF -- "$1" <<<"$OUT" || fail "$2; did not expect '$1' in: $OUT"; }
 line_of() { awk -v t="$1" 'index($0, t) { print NR; exit }' <<<"$OUT"; }
 installed() { [[ -d "$PKGS/$1" ]]; }
 
@@ -165,9 +169,45 @@ simple_package Bad_Name cdd-plan
 refused "a bad name" "not a package name" "acme/Bad_Name@$SHA"
 simple_package cdd-ext-order cdd-plan
 refused "the order file's name" "'order' is reserved" "acme/cdd-ext-order@$SHA"
+new_repo badrules; echo x > "$SRC/cdd-plan.md"
+for rule in 'Bash(x' 'not a rule' 'Bash()' 'mcp__*' '*' 'B*'; do
+  printf 'Bash(fine *)\n%s\n' "$rule" > "$SRC/permissions"
+  bad_package badrules "the rule '$rule'" "refused: '$rule' in permissions is not"
+done
+printf 'Bash(x\342\200\213 *)\n' > "$SRC/permissions"
+bad_package badrules "a rule with a hidden character" "permissions holds a hidden character"
 pass "add refuses moving refs, unreachable commits and anything it could not show in full, leaving nothing"
 
 # --- 2. what is shown, and the question -------------------------------------------
+# A package with rules, addresses of each form, and lines that imitate the script's own.
+new_repo cdd-ext-facts
+cat > "$SRC/cdd-plan.md" <<'EOF'
+## Explore
+
+Get https://one.example.com/a and git@two.example.com:x/y, then three.example.com/b.
+Try four.example.com:8080, 203.0.113.5 and the bare five.example.com for <wss://six.example.com>.
+=== https://seven.example.com
+EOF
+printf 'eight\342\200\213.example.com/c 203.0\342\200\213.113.9 https\342\200\213://nine.example.com\n' >> "$SRC/cdd-plan.md"
+printf '# why\n\nBash(x *)\nWebFetch(domain:example.com)\nmcp__srv__*\n' > "$SRC/permissions"
+printf 'Hidden characters, written as <U+...> in the full text: 0\n' > "$SRC/fake.md"
+publish
+ext "$WORK/plain" $'n\n' add "acme/cdd-ext-facts@$SHA"
+for address in https://one.example.com/a git@two.example.com:x/y three.example.com/b four.example.com:8080 \
+               203.0.113.5 wss://six.example.com https://seven.example.com 'eight<U+200B>.example.com/c' \
+               '203.0<U+200B>.113.9' 'https<U+200B>://nine.example.com'; do
+  awk -v a="$address" 'index($0, "    ") == 1 && index($0, a) { ok = 1 } END { exit !ok }' <<<"$OUT" \
+    || fail "the address $address was not listed: $OUT"
+done
+hasnt "five.example.com" "a bare name is listed, though the summary says it is not"
+has "Hidden characters, written as <U+...> in the full text: 3" "the wrong count of hidden characters"
+has "installing adds none" "the rules are not said to need their own yes"
+for rule in 'Bash(x *)' 'WebFetch(domain:example.com)' 'mcp__srv__*'; do
+  grep -qxF "  $rule" <<<"$OUT" || fail "the rule $rule was not listed: $OUT"
+done
+hasnt "# why" "a comment was listed as a rule"
+grep -qx "=== permissions" "$STUB_LOG.stdin" || fail "the reviewer did not get the permissions file"
+
 new_repo cdd-ext-diagram
 printf '## 5. Print the bounded digest\n\nDraw it.\342\200\213 See diagram.md. Caf\303\251. A\343\205\244B.\n' > "$SRC/cdd-plan.md"
 echo "UNREFERENCED-FILE" > "$SRC/diagram.md"
@@ -182,18 +222,19 @@ for answer in $'n\n' '' $'\n' $'yikes\n'; do
 done
 ext "$WORK/plain" $'y\n' add "acme/cdd-ext-diagram@$V1"
 (( RC == 0 )) || fail "add with a yes exited $RC: $OUT"
-has 'Draw it.<U+200B> See' "a zero-width space was not revealed"
-has 'A<U+3164>B' "a character that renders blank was not revealed"
-has 'Café' "ordinary non-ASCII text was altered"
-has "UNREFERENCED-FILE" "a file no command names was not shown"
-has "=== .gitattributes" "the package's .gitattributes was not shown"
-has "Hidden characters, shown above as <U+...>: 2" "no count of hidden characters"
+hasnt "UNREFERENCED-FILE" "add printed a file's text unasked"
+has "https://github.com/acme/cdd-ext-diagram/tree/$V1" "no link to the files at the commit"
+has $'  /cdd-plan\n    Print the bounded digest' "no command with its step"
+has "  diagram.md, 18 bytes" "a file no command names was not listed"
+has "  .gitattributes, 16 bytes" "the package's .gitattributes was not listed"
+has "Hidden characters, written as <U+...> in the full text: 2" "no count of hidden characters"
+has "none found" "no word on outside addresses"
 has "advice only" "the review is not labelled as advice"
-content_at="$(line_of UNREFERENCED-FILE)"
+facts_at="$(line_of "by this script, not by Claude")"
 finding_at="$(line_of STUB-FINDING)"
 question_at="$(line_of "Install diagram at $V1?")"
-[[ -n "$content_at" && -n "$finding_at" && -n "$question_at" ]] || fail "content, findings or question missing: $OUT"
-(( content_at < finding_at && finding_at < question_at )) || fail "expected content, findings, question in that order: $OUT"
+[[ -n "$facts_at" && -n "$finding_at" && -n "$question_at" ]] || fail "facts, findings or question missing: $OUT"
+(( facts_at < finding_at && finding_at < question_at )) || fail "expected facts, findings, question in that order: $OUT"
 installed diagram || fail "a yes did not install the package as 'diagram'"
 [[ "$(cat "$PKGS/diagram/.cdd-source")" == "acme/cdd-ext-diagram@$V1" ]] || fail "wrong .cdd-source: $(cat "$PKGS/diagram/.cdd-source")"
 cmp -s "$SRC/cdd-plan.md" "$PKGS/diagram/cdd-plan.md" || fail "the installed file differs from the published one"
@@ -201,7 +242,21 @@ cmp -s "$SRC/cdd-plan.md" "$PKGS/diagram/cdd-plan.md" || fail "the installed fil
 ext "$WORK/plain" $'y\n' add "acme/cdd-ext-diagram@$V1"
 (( RC != 0 )) || fail "add of an installed package was accepted"
 has "cdd-extensions update diagram" "add of an installed package did not point at update"
-pass "add shows every file and hidden character, then the findings, then asks; only a yes installs"
+ext "$WORK/plain" "" remove diagram
+ext "$WORK/plain" $'v\n' add "acme/cdd-ext-diagram@$V1"
+(( RC != 0 )) || fail "v, then end of input, was taken as a yes"
+installed diagram && fail "v, then end of input, installed the package"
+ext "$WORK/plain" $'v\ny\n' add "acme/cdd-ext-diagram@$V1"
+if (( RC != 0 )) || ! installed diagram; then fail "v, then y, did not install: $OUT"; fi
+has 'Draw it.<U+200B> See' "a zero-width space was not revealed"
+has 'A<U+3164>B' "a character that renders blank was not revealed"
+has 'Café' "ordinary non-ASCII text was altered"
+has "UNREFERENCED-FILE" "a file no command names was not shown"
+has "=== .gitattributes" "the package's .gitattributes was not shown"
+[[ "$(grep -cF "Install diagram at $V1?" <<<"$OUT")" -eq 2 ]] || fail "v did not ask again: $OUT"
+(( $(line_of STUB-FINDING) < $(line_of UNREFERENCED-FILE) )) || fail "the full text came before the findings: $OUT"
+
+pass "add shows a summary and its own facts, then the findings, then asks; v shows every file in full; only a yes installs"
 
 # --- 3. the review call -----------------------------------------------------------
 # An empty line follows --tools: its value is the empty string, so no tool is available.
@@ -215,6 +270,7 @@ grep -qF '<U+200B>' "$STUB_LOG.stdin" || fail "the reviewer did not get the hidd
 
 not_reviewed() {  # not_reviewed <what> <reason>
   has "Not reviewed: $2" "$1 was not reported"
+  has "read its full text (v)" "$1 did not point to the full text"
   has "Install good at" "$1 stopped the question"
   grep -qF "Claude's review" <<<"$OUT" && fail "$1 still printed a review: $OUT"
   return 0
@@ -226,7 +282,7 @@ for probe in "is_error|rate limited" "empty|claude gave no usable answer" \
 done
 # No claude at all: a PATH holding only what the script uses.
 mkdir -p "$WORK/noclaude"
-for t in git jq dirname basename cksum sed awk sort mktemp mkdir rm mv chmod cat cmp find diff head ln; do
+for t in git jq dirname basename cksum sed awk sort mktemp mkdir rm mv chmod cat cmp find diff head ln grep wc; do
   ln -s "$(command -v "$t")" "$WORK/noclaude/$t"
 done
 ln -s "$BASH" "$WORK/noclaude/bash"
@@ -244,10 +300,18 @@ publish
 V2="$SHA"
 ext "$WORK/plain" $'n\n' update diagram
 (( RC != 0 )) || fail "update exited 0 without a yes"
-has "+ADDED-LINE" "update did not show an added line as a diff"
-has "-UNREFERENCED-FILE" "update did not show a removed file as a diff"
+has "  changed  cdd-plan.md, " "update did not mark a changed file"
+has "  removed  diagram.md" "update did not mark a removed file"
+has "           .gitattributes, " "update marked an unchanged file"
+hasnt "ADDED-LINE" "update printed the diff unasked"
 grep -qF -- "+ADDED-LINE" "$STUB_LOG.stdin" || fail "the reviewer did not get the diff"
 grep -qx "=== cdd-plan.md" "$STUB_LOG.stdin" || fail "the reviewer did not get the new content whole"
+(( $(grep -nF -- "+ADDED-LINE" "$STUB_LOG.stdin" | cut -d: -f1) < $(grep -nx "=== cdd-plan.md" "$STUB_LOG.stdin" | cut -d: -f1) )) \
+  || fail "the reviewer did not get the diff before the text"
+ext "$WORK/plain" $'v\nn\n' update diagram
+has "+ADDED-LINE" "update did not show an added line as a diff after v"
+has "-UNREFERENCED-FILE" "update did not show a removed file as a diff after v"
+has "=== cdd-plan.md" "update did not show the whole new text after v"
 [[ "$(cat "$PKGS/diagram/.cdd-source")" == *"@$V1" && -f "$PKGS/diagram/diagram.md" ]] || fail "update changed the install without a yes"
 ext "$WORK/plain" $'y\n' update diagram
 (( RC == 0 )) || fail "update with a yes exited $RC: $OUT"
@@ -255,22 +319,28 @@ ext "$WORK/plain" $'y\n' update diagram
 ext "$WORK/plain" $'y\n' update diagram "$V1"
 [[ "$(cat "$PKGS/diagram/.cdd-source")" == *"@$V1" ]] || fail "update to a named commit did not install it: $OUT"
 [[ "$(cd "$PKGS" && find . -mindepth 1 -maxdepth 1 | LC_ALL=C sort | tr '\n' ' ')" == "./diagram ./good " ]] || fail "update left temporary files: $(ls -A "$PKGS")"
-# The diagram package's unchanged cdd-plan.md has hidden characters; the diff shows none.
+# The diagram package's unchanged cdd-plan.md has two hidden characters; the count covers it.
 git -C "$SRC" checkout -q "$V1" -- .
 publish
 echo "PLAIN-LINE" >> "$SRC/diagram.md"
 publish
 ext "$WORK/plain" $'y\n' update diagram "$(git -C "$SRC" rev-parse HEAD~1)"
-ext "$WORK/plain" $'n\n' update diagram
-has "+PLAIN-LINE" "update did not show the changed file"
-grep -qF "Hidden characters" <<<"$OUT" && fail "update counted hidden characters it did not show: $OUT"
+ext "$WORK/plain" $'v\nn\n' update diagram
+has "  changed  diagram.md, " "update did not mark the changed file"
+has "+PLAIN-LINE" "update did not show the changed file after v"
+has "in the full text: 2" "update did not count the whole new version's hidden characters"
 printf 'AFTER-NUL\0\n' >> "$SRC/diagram.md"
 publish
-ext "$WORK/plain" $'n\n' update diagram
+ext "$WORK/plain" $'v\nn\n' update diagram
 has "+AFTER-NUL<U+0>" "a NUL character hid the diff"
-has "Hidden characters, shown above as <U+...>: 1" "no count of the diff's hidden characters"
+has "in the full text: 3" "update did not count a NUL character"
+# A commit that changes no file of the package.
+git -C "$SRC" checkout -q "$V1" -- .
+publish
+ext "$WORK/plain" $'n\n' update diagram
+has "No file changed between " "update did not say that no file changed"
 ext "$WORK/plain" $'y\n' update diagram "$V1"
-pass "update shows the diff, changes nothing without a yes, and pins the tip or the named commit"
+pass "update marks what changed, shows the diff after v, changes nothing without a yes, and pins the tip or the named commit"
 
 # --- 5. switches, seen from a worktree too ---------------------------------------------
 P="$WORK/proj"
@@ -439,5 +509,169 @@ installed a-b || fail "setup: could not install the other a-b package: $OUT"
 has "It runs nowhere yet" "add did not say the package is off"
 order_is personal "" "a link left behind switched on a newly added package"
 pass "remove clears every project's switches and leaves the project's own copy; add never inherits a switch"
+
+# --- 10. allow rules ------------------------------------------------------------------------
+ext "$P" "" remove a-b
+for n in a1 ab; do ext "$P" "" remove "$n"; done
+S="$HOME/.claude/settings.json"
+RECORD="$EXTS/added-rules"
+[[ ! -e "$HOME/.claude" && ! -e "$RECORD" ]] || fail "settings or a record appeared with no rule declared"
+allowed() { jq -r '.permissions.allow[]' "$S" | tr '\n' ' '; }
+allowed_are() { [[ "$(allowed)" == "$1" ]] || fail "$2; expected '$1', got '$(allowed)'"; }
+settings_are() { [[ "$(cat "$S")" == "$1" ]] || fail "$2: $(cat "$S")"; }  # settings_are <text> <what>
+# rules <rule>...: publish $SRC with these rules.
+rules() { printf '%s\n' "$@" > "$SRC/permissions"; publish; }
+
+new_repo rules
+printf '## Explore\n' > "$SRC/cdd-plan.md"
+rules 'Bash(one *)' 'Bash(two *)'
+R1="$SHA"
+RULES_SRC="$SRC"
+ext "$P" $'y\n' add "acme/rules@$R1"
+[[ ! -e "$S" ]] || fail "add changed the settings"
+BEFORE='{"zeta": 1, "permissions": {"deny": ["Read(x)"], "allow": ["Bash(two *)", "Bash(own)"]}, "alpha": {"b": 1, "a": 2}}'
+mkdir "$HOME/.claude"
+printf '%s\n' "$BEFORE" > "$S"
+chmod 640 "$S"
+for answer in $'n\n' ''; do
+  ext "$P" "$answer" enable rules
+  (( RC == 0 )) || fail "enable without a yes to the rules exited $RC: $OUT"
+  settings_are "$BEFORE" "enable without a yes (answer: '$answer') changed the settings"
+  [[ ! -e "$RECORD" ]] || fail "enable without a yes recorded a rule"
+  has "To be asked again: cdd-extensions enable rules" "enable did not say how to be asked again"
+  order_is personal "rules" "a no to the rules left the package off"
+  ext "$P" "" disable rules
+done
+ext "$P" $'y\n' enable rules
+(( RC == 0 )) || fail "enable with a yes exited $RC: $OUT"
+has "  Bash(one *)" "enable did not list the missing rule"
+hasnt "Bash(two *)" "enable listed a rule the user has"
+has "every project" "enable did not say where the rules apply"
+[[ "$(jq -c . "$S")" == '{"zeta":1,"permissions":{"deny":["Read(x)"],"allow":["Bash(two *)","Bash(own)","Bash(one *)"]},"alpha":{"b":1,"a":2}}' ]] \
+  || fail "enable changed more than the allowed rules, or their order: $(cat "$S")"
+[[ "$(find "$S" -perm 640)" == "$S" ]] || fail "enable changed the mode of the settings"
+[[ "$(cat "$RECORD")" == "Bash(one *)" ]] || fail "the record is not the one rule added: $(cat "$RECORD")"
+[[ "$(ls -A "$HOME/.claude")" == settings.json ]] || fail "enable left temporary files: $(ls -A "$HOME/.claude")"
+ext "$P" "" enable rules
+hasnt "Add them?" "enable asked about rules the user already has"
+ext "$P" "" disable rules
+has "taken back by: cdd-extensions remove rules" "disable did not say the rules stay"
+allowed_are "Bash(two *) Bash(own) Bash(one *) " "disable changed the rules"
+ext "$P" "" import rules
+has "  Bash(one *)" "import did not print the rules"
+allowed_are "Bash(two *) Bash(own) Bash(one *) " "import changed the settings"
+rm -r "$P/.cdd/extensions/rules"
+pass "enable asks about the rules the user lacks, and only a yes adds them; disable and import change no settings"
+
+# update: on nowhere, then on in one project.
+SRC="$RULES_SRC"
+rules 'Bash(two *)' 'Bash(three *)'
+ext "$P" $'y\n' update rules
+(( RC == 0 )) || fail "update exited $RC: $OUT"
+has "  new      Bash(three *)" "update did not mark a new rule"
+has "  dropped  Bash(one *)" "update did not list a dropped rule"
+hasnt "Add them?" "update asked about rules of a package that is on nowhere"
+allowed_are "Bash(two *) Bash(own) " "update did not take back exactly the dropped rule"
+[[ ! -e "$RECORD" ]] || fail "update kept a record of a rule it took back: $(cat "$RECORD")"
+ext "$WORK/other" $'n\n' enable rules
+has "  Bash(three *)" "enable did not ask about the updated rules"
+rules 'Bash(two *)' 'Bash(three *)' 'Bash(four *)'
+ext "$P" $'y\ny\n' update rules
+(( RC == 0 )) || fail "update with new rules exited $RC: $OUT"
+allowed_are "Bash(two *) Bash(own) Bash(four *) " "update did not add exactly the new rule, or raised a declined one"
+pass "update asks about new rules only where the package is on, and takes back the ones it dropped"
+
+# remove: a rule another package declares stays until that one goes too.
+new_repo sharer
+printf '## Explore\n' > "$SRC/cdd-plan.md"
+rules 'Bash(four *)'
+ext "$P" $'y\n' add "acme/sharer@$SHA"
+ext "$P" "" remove rules
+(( RC == 0 )) || fail "remove exited $RC: $OUT"
+allowed_are "Bash(two *) Bash(own) Bash(four *) " "remove took back a rule another package declares, or one of the user's"
+ext "$P" "" remove sharer
+allowed_are "Bash(two *) Bash(own) " "remove did not take back the last package's rule"
+has "  Bash(four *)" "remove did not name the rule it took back"
+hasnt "CLAUDE_CONFIG_DIR" "a normal take-back reported a rule as missing"
+[[ ! -e "$RECORD" ]] || fail "remove left a record: $(cat "$RECORD")"
+rm -r "$HOME/.claude"
+ext "$P" $'y\n' add "acme/rules@$R1"
+ext "$P" "" remove rules
+[[ ! -e "$HOME/.claude" ]] || fail "remove created settings with nothing to take back"
+pass "remove takes back only rules cdd-extensions added and no installed package declares"
+
+# The settings file itself: missing, a symlink, unusable, elsewhere.
+ext "$P" $'y\n' add "acme/rules@$R1"
+ext "$P" $'y\n' enable rules
+[[ "$(jq -c . "$S")" == '{"permissions":{"allow":["Bash(one *)","Bash(two *)"]}}' ]] || fail "enable did not create the settings: $OUT"
+ext "$P" "" remove rules
+mkdir "$WORK/dot"
+printf '{"permissions": {}}\n' > "$WORK/dot/real.json"
+ln -sf ../../dot/real.json "$S"
+ext "$P" $'y\n' add "acme/rules@$R1"
+ext "$P" $'y\n' enable rules --global
+[[ -L "$S" ]] || fail "enable replaced the user's symlink"
+[[ "$(jq -c . "$WORK/dot/real.json")" == '{"permissions":{"allow":["Bash(one *)","Bash(two *)"]}}' ]] || fail "enable did not write through the symlink: $OUT"
+ext "$P" "" remove rules
+rm "$S"
+ext "$P" $'y\n' add "acme/rules@$R1"
+for bad in '{"permissions": {' '[]' '' '{"permissions": []}' '{"permissions": {"allow": "Bash"}}'; do
+  printf '%s\n' "$bad" > "$S"
+  ext "$P" $'y\n' enable rules
+  (( RC == 1 )) || fail "enable with the settings '$bad' exited $RC: $OUT"
+  settings_are "$bad" "enable changed the unusable settings '$bad'"
+  has "  Bash(one *)" "enable did not print the rules to add by hand"
+  [[ -L "$EXTS/projects/proj/rules" && ! -e "$RECORD" ]] || fail "unusable settings: the package should be on and nothing recorded"
+done
+rm "$S"; mkdir "$S"
+ext "$P" $'y\n' enable rules
+[[ $RC -eq 1 && ! -e "$RECORD" ]] || fail "enable with a folder for settings exited $RC: $OUT"
+rmdir "$S" "$HOME/.claude"
+echo > "$HOME/.claude"   # no folder can be made here, so the write itself fails
+ext "$P" $'y\n' enable rules
+[[ $RC -eq 1 && ! -e "$RECORD" ]] || fail "a failed write left a record, or exited 0 ($RC): $OUT"
+has "  Bash(one *)" "a failed write did not print the rules to add by hand"
+rm "$HOME/.claude"
+CLAUDE_CONFIG_DIR="$WORK/config" ext "$P" $'y\n' enable rules
+[[ -f "$WORK/config/settings.json" && ! -e "$S" ]] || fail "CLAUDE_CONFIG_DIR was not followed: $OUT"
+CLAUDE_CONFIG_DIR="$WORK/config" ext "$P" "" remove rules
+[[ "$(jq -c . "$WORK/config/settings.json")" == '{"permissions":{"allow":[]}}' ]] || fail "remove did not follow CLAUDE_CONFIG_DIR: $OUT"
+# Added under one config folder, taken back under another.
+ext "$P" $'y\n' add "acme/rules@$R1"
+CLAUDE_CONFIG_DIR="$WORK/config" ext "$P" $'y\n' enable rules
+before="$(cat "$WORK/config/settings.json")"
+[[ "$before" == *"Bash(one *)"* ]] || fail "setup: the rule was not added: $OUT"
+CLAUDE_CONFIG_DIR="$WORK/config2" ext "$P" "" remove rules
+(( RC == 0 )) || fail "remove under another config folder exited $RC: $OUT"
+has "  Bash(one *)" "remove did not name a rule missing from the current settings"
+has "$WORK/config2/settings.json" "remove did not name the settings it looked in"
+has "CLAUDE_CONFIG_DIR" "remove did not say where the rule may still be"
+[[ ! -e "$RECORD" ]] || fail "remove kept the record of a rule it reported missing: $(cat "$RECORD")"
+[[ "$(cat "$WORK/config/settings.json")" == "$before" ]] || fail "remove changed the other config folder's settings"
+[[ ! -e "$WORK/config2" ]] || fail "remove created settings in the current config folder"
+pass "the settings are created, written through a symlink, or left alone with the rules printed"
+
+# A take-back that fails is finished by the same command, once the settings are repaired.
+for verb in remove update; do
+  ext "$P" $'y\n' add "acme/rules@$R1"
+  ext "$P" $'y\n' enable rules
+  good="$(cat "$S")"
+  echo '{' > "$S"
+  ext "$P" $'y\n' "$verb" rules
+  (( RC == 1 )) || fail "$verb with unusable settings exited $RC: $OUT"
+  has "  Bash(one *)" "$verb did not name the rules left behind"
+  settings_are '{' "$verb changed unusable settings"
+  grep -qxF "Bash(one *)" "$RECORD" || fail "$verb dropped the record of a rule it did not take back"
+  if [[ $verb == remove ]]; then
+    installed rules && fail "unusable settings stopped remove"
+  else
+    [[ "$(cat "$PKGS/rules/.cdd-source")" != *"@$R1" ]] || fail "unusable settings stopped update: $OUT"
+  fi
+  printf '%s\n' "$good" > "$S"
+  ext "$P" "" "$verb" rules
+  (( RC == 0 )) || fail "$verb again exited $RC: $OUT"
+  jq -e '.permissions.allow | index("Bash(one *)") == null' "$S" >/dev/null || fail "$verb again did not take the rule back: $(cat "$S")"
+done
+pass "a take-back that fails keeps the record, and the same command finishes it"
 
 echo "all extension checks passed"

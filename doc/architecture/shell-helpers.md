@@ -294,6 +294,7 @@ Pinned by `scripts/retrofit-at-stop-assert.sh`.
 | `<repo>/.cdd/extensions/<name>/` | an imported package, committed |
 | `<repo>/.cdd/extensions/order` | the order of the imported packages, edited by hand |
 | `~/.cdd/extensions/packages/<name>/` | a downloaded package, its source in `.cdd-source` as one line, `<owner>/<repo>@<sha>`; not active by itself |
+| `~/.cdd/extensions/added-rules` | the allow rules `cdd-extensions` added to the user's settings, one per line |
 | `~/.cdd/extensions/global/` | what the user has on in every project |
 | `~/.cdd/extensions/projects/<project>/` | what the user has on in one project |
 
@@ -305,15 +306,21 @@ Pinned by `scripts/retrofit-at-stop-assert.sh`.
 
 **Fetch.** `add` and `update` make a full bare clone. A shallow fetch of the SHA would accept a fork's commit, `--filter` may fetch a missing commit on demand, and `--mirror` brings in `refs/pull/*`. The SHA must be a commit that `for-each-ref --contains` finds on a branch or tag.
 
-**Checks.** From `ls-tree`: regular files only, names in `[A-Za-z0-9._/-]` with no `.`, `..`, `.git` or `.cdd-source` component, no two names equal ignoring case, at most 100 kB in all, and at least one `cdd-*.md` at the root. Files are read with `cat-file blob`, never `git archive`, whose attributes can hide or alter them. A file is text if `jq` reproduces it byte for byte. What is shown, and the review's output, passes through a filter that writes control, bidirectional, zero-width, blank and similar characters as `<U+...>`.
+**Checks.** From `ls-tree`: regular files only, names in `[A-Za-z0-9._/-]` with no `.`, `..`, `.git` or `.cdd-source` component, no two names equal ignoring case, at most 100 kB in all, and at least one `cdd-*.md` at the root. Files are read with `cat-file blob`, never `git archive`, whose attributes can hide or alter them. A file is text if `jq` reproduces it byte for byte. A `permissions` file may hold only rules of the form `Tool`, `Tool(specifier)` or `mcp__<server>__*`, and no hidden character. What is shown, and the review's output, passes through a filter that writes control, bidirectional, zero-width, blank and similar characters as `<U+...>`.
 
-**Review.** One `claude -p` call on Sonnet with the whole package (and the diff, on `update`) on stdin, run from an empty directory: `--tools ""` and `--disallowedTools "mcp__*"` leave it no tool, `--safe-mode` drops the user's own `CLAUDE.md`, hooks and plugins while keeping their login. Any failure, including a `claude` too old for these flags, prints `Not reviewed: <reason>` and goes on to the question. Only `y` or `yes` installs; end of input is a no.
+**Summary.** What a package says is indented, so it cannot pass for the script's own lines. The address search reads the raw files in the C locale, where a hidden character is a byte that is neither space nor punctuation, so one inside an address does not hide it. Addresses and hidden characters are always those of the whole new version, not of the diff. `v` at the question opens the full text in `$PAGER` (default `less`), or prints it where there is no terminal or pager.
+
+**Review.** One `claude -p` call on Sonnet with the full text `v` shows (on `update`, the diff first) on stdin, run from an empty directory: `--tools ""` and `--disallowedTools "mcp__*"` leave it no tool, `--safe-mode` drops the user's own `CLAUDE.md`, hooks and plugins while keeping their login. Any failure, including a `claude` too old for these flags, prints `Not reviewed: <reason>`, points to the full text and goes on to the question. Only `y` or `yes` installs; end of input is a no.
 
 **Install.** Everything is staged in `~/.cdd/extensions/packages/.tmp.*`, so installing is a rename and a refusal leaves nothing behind. An update renames the new version into place, so links stay valid.
 
 **`files <command>`.** The query the commands run. It prints one `<project|personal> <absolute path>` line per file to follow and one `note <text>` line per problem, or nothing, with exit 0 either way. The order: the project's own file, its packages, the user's global file, their file for this project, their packages. A personal package is skipped where the project has a copy of the same name; `list` says so. A note reports a broken link, a folder or link that switches on no package, a folder whose name no package can have, or a `##` heading that is not a step title in the project's `.claude/commands/<command>.md`; titles compare without step numbers, and headings inside code blocks do not count.
 
 **Order.** One function orders both kinds: listed names first, the rest in C-locale order, unknown names ignored. A project's `order` file replaces the user's global one.
+
+**Allow rules.** `enable` offers the declared rules the user lacks; `update` offers those the old version did not declare, if the package is on anywhere. Rules compare as exact strings. They go in `permissions.allow` of `${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json`, which is created if missing. The file is replaced by a rename, keeping its mode and a symlink to it; `jq` rewrites its layout with two-space indents, but not its content or key order.
+
+`remove` and `update` take back every recorded rule that no folder in `packages/` declares. They look only in the current settings file, and the record does not say which file a rule went into: one that is not there is named, with the file, and its record dropped. When adding, the record is written before the settings, and restored if that write fails; when taking back, the settings come first. So an interruption can leave a record without its rule, never the reverse. Settings that are not valid JSON, have another shape or cannot be written are left alone: the command names the rules and the reason and exits 1, with the package still enabled, updated or removed. Running the same `remove` or `update` again finishes a take-back.
 
 **Permissions.** The shipped `Read(~/.cdd/extensions/**)` covers a file reached through a link only when the link's target is also in there (tested on Claude Code 2.1.358), which `packages/` is.
 
