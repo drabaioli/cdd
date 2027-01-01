@@ -77,7 +77,6 @@ Sources accessed 2026-12-30.
   them itself.
 - **Order chosen by the package** (numeric prefixes): it puts the author, not the user, in charge.
 - **A community list of packages:** dropped by the user's decision.
-
 - **Only printing the missing rules:** less code and nothing to undo, but the manual step stays. The same
   for printing them when a package is enabled in one project only.
 - **Taking rules back on `disable`:** switching a package off and on would ask each time.
@@ -85,8 +84,9 @@ Sources accessed 2026-12-30.
 ## Consequences
 
 - **Known limits of the allow rules:** one that `cdd-extensions` added and the user later also adds by hand
-  cannot be told apart, and is taken back. jq older than 1.7 may round very large numbers elsewhere in the
-  settings file.
+  cannot be told apart, and is taken back. One added under another `CLAUDE_CONFIG_DIR` is not taken back:
+  `remove` and `update` say that it is not in the current settings file, and forget it. jq older than 1.7
+  may round very large numbers elsewhere in the settings file.
 - **Known limit of the address check:** a bare host name such as `example.com` is not reported, because
   `.md` and `.sh` are top-level domains too. The summary says so.
 - **Known limit:** "personal extensions act only outside the project" is an instruction to Claude, not

@@ -500,7 +500,7 @@ offer_rules() {
     if ! write_added_rules "$(without "$lacking" <<<"$recorded"; printf '%s\n' "$lacking")"; then
       problem="$ADDED_RULES could not be written"
     elif write_settings '+=' "$lacking"; then
-      echo "Added. They are taken back by: cdd-extensions remove $name"
+      echo "Added. Unless another installed package declares them, they are taken back by: cdd-extensions remove $name"
       return 0
     else
       problem="it could not be written"
@@ -515,7 +515,7 @@ offer_rules() {
 }
 
 # take_back_rules: remove from the settings each rule this script added that no installed package
-# declares any more. A failure leaves settings and record as they were, for a later run to finish.
+# declares any more, and name those that are not there. A failure leaves settings and record as they were, for a later run to finish.
 take_back_rules() {
   local recorded declared stale lacking="" present problem dir
   [[ -f "$ADDED_RULES" ]] || return 0
@@ -533,6 +533,11 @@ take_back_rules() {
       if [[ -n "$present" ]]; then
         echo "Took these allow rules back out of $SETTINGS:"
         indent <<<"$present"
+      fi
+      if [[ -n "$lacking" ]]; then
+        echo "These allow rules, added by cdd-extensions, are not in $SETTINGS:"
+        indent <<<"$lacking"
+        echo "They were deleted by hand, or are still in another Claude config folder (CLAUDE_CONFIG_DIR): remove them there yourself."
       fi
       write_added_rules "$(without "$stale" <<<"$recorded")"
       return
@@ -712,7 +717,7 @@ cmd_disable() {
     fi
   fi
   if [[ -f "$ADDED_RULES" ]] && read_rules "$PACKAGES/$NAME" | grep -xFf "$ADDED_RULES" >/dev/null; then
-    echo "The allow rules added for it stay in $SETTINGS until: cdd-extensions remove $NAME"
+    echo "The allow rules added for it stay in $SETTINGS. Unless another installed package declares them, they are taken back by: cdd-extensions remove $NAME"
   fi
   say_own_copy "$NAME"
 }

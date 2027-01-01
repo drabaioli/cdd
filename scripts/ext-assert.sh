@@ -555,7 +555,7 @@ has "every project" "enable did not say where the rules apply"
 ext "$P" "" enable rules
 hasnt "Add them?" "enable asked about rules the user already has"
 ext "$P" "" disable rules
-has "until: cdd-extensions remove rules" "disable did not say the rules stay"
+has "taken back by: cdd-extensions remove rules" "disable did not say the rules stay"
 allowed_are "Bash(two *) Bash(own) Bash(one *) " "disable changed the rules"
 ext "$P" "" import rules
 has "  Bash(one *)" "import did not print the rules"
@@ -592,6 +592,7 @@ allowed_are "Bash(two *) Bash(own) Bash(four *) " "remove took back a rule anoth
 ext "$P" "" remove sharer
 allowed_are "Bash(two *) Bash(own) " "remove did not take back the last package's rule"
 has "  Bash(four *)" "remove did not name the rule it took back"
+hasnt "CLAUDE_CONFIG_DIR" "a normal take-back reported a rule as missing"
 [[ ! -e "$RECORD" ]] || fail "remove left a record: $(cat "$RECORD")"
 rm -r "$HOME/.claude"
 ext "$P" $'y\n' add "acme/rules@$R1"
@@ -635,6 +636,19 @@ CLAUDE_CONFIG_DIR="$WORK/config" ext "$P" $'y\n' enable rules
 [[ -f "$WORK/config/settings.json" && ! -e "$S" ]] || fail "CLAUDE_CONFIG_DIR was not followed: $OUT"
 CLAUDE_CONFIG_DIR="$WORK/config" ext "$P" "" remove rules
 [[ "$(jq -c . "$WORK/config/settings.json")" == '{"permissions":{"allow":[]}}' ]] || fail "remove did not follow CLAUDE_CONFIG_DIR: $OUT"
+# Added under one config folder, taken back under another.
+ext "$P" $'y\n' add "acme/rules@$R1"
+CLAUDE_CONFIG_DIR="$WORK/config" ext "$P" $'y\n' enable rules
+before="$(cat "$WORK/config/settings.json")"
+[[ "$before" == *"Bash(one *)"* ]] || fail "setup: the rule was not added: $OUT"
+CLAUDE_CONFIG_DIR="$WORK/config2" ext "$P" "" remove rules
+(( RC == 0 )) || fail "remove under another config folder exited $RC: $OUT"
+has "  Bash(one *)" "remove did not name a rule missing from the current settings"
+has "$WORK/config2/settings.json" "remove did not name the settings it looked in"
+has "CLAUDE_CONFIG_DIR" "remove did not say where the rule may still be"
+[[ ! -e "$RECORD" ]] || fail "remove kept the record of a rule it reported missing: $(cat "$RECORD")"
+[[ "$(cat "$WORK/config/settings.json")" == "$before" ]] || fail "remove changed the other config folder's settings"
+[[ ! -e "$WORK/config2" ]] || fail "remove created settings in the current config folder"
 pass "the settings are created, written through a symlink, or left alone with the rules printed"
 
 # A take-back that fails is finished by the same command, once the settings are repaired.
