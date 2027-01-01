@@ -138,7 +138,7 @@ The helpers also hold one invariant, which prevents losing in-flight work and ac
 
 A second, equally project-independent helper, `cdd-state` (`tools/cdd-state.sh`), manages the per-task state record (§2.13). Its own contract is `seed` / `set` plus the `<branch>.state.json` layout, and a read-only `list --json` for other tools. The worktree helper only *deletes* the record.
 
-A third, `cdd-extensions` (`tools/cdd-extensions.sh`), manages command extensions (§2.19): it installs a package from GitHub after showing it and asking, switches it on for every project or one, sets the order, copies one into a project, and tells a command which extension files to follow and what is wrong with them. Its contract with projects is that last query, plus the layout of `.cdd/extensions/`. What it keeps for the user is plain files and links in `~/.cdd/extensions/`. The worktree helper's install brings it along.
+A third, `cdd-extensions` (`tools/cdd-extensions.sh`), manages command extensions (§2.19): it installs a package from GitHub after showing a summary and asking, with the full text one step away, switches it on for every project or one, adds the allow rules a package declares after a separate yes and takes them back, sets the order, copies one into a project, and tells a command which extension files to follow and what is wrong with them. Its contract with projects is that last query, plus the layout of `.cdd/extensions/`. What it keeps for the user is plain files and links in `~/.cdd/extensions/`. The worktree helper's install brings it along.
 
 The helpers check for their required tools at install and before each command changes anything (§2.18).
 
@@ -343,7 +343,9 @@ An extension **only adds**. Each addition sits under a heading naming the step i
 
 It is not a capability (§2.16): Markdown a session reads, never an executable a script resolves, with no ladder and nothing substituted, so the replace-versus-mirror rule does not apply. No script enforces "only adds"; the safeguard for project extensions is that they are committed and reviewed like any other file.
 
-A personal package has no such review, so `cdd-extensions` pins it to a commit and, before installing or updating it, shows its content or diff and the findings of a Claude review that runs without tools, then asks. The review is advice: it can miss things, and a malicious package can try to fool it. **"Acts only outside the project" is an instruction to Claude, not enforcement: a package runs with the session's permissions, and choosing one is the user's responsibility.**
+A personal package has no such review, so `cdd-extensions` pins it to a commit and, before installing or updating it, shows a summary of what it holds or what changed, facts the script found itself, and the findings of a Claude review that runs without tools, then asks. The full text or diff is one step from the question, and a package that cannot be shown in full is refused. The review is advice: it can miss things, and a malicious package can try to fool it. **"Acts only outside the project" is an instruction to Claude, not enforcement: a package runs with the session's permissions, and choosing one is the user's responsibility.**
+
+A package may declare the allow rules it needs in a `permissions` file. They get their own yes, when the package is switched on, because in the user's settings they apply to every project, even where the package is off. Removing the package, or updating to a version that drops a rule, takes back only what `cdd-extensions` added. Importing a package only prints its rules, for the team to add to the project's settings.
 
 Reasoning: `doc/architecture/adr/0020-extend-commands-through-project-owned-extensions.md` and, for packages, `doc/architecture/adr/0051-share-command-extensions-as-packages.md`.
 
