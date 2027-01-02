@@ -201,7 +201,7 @@ $ .cdd/code-host describe
 | `pr-merged <branch> [--base B]`              | `gh pr list --state merged` (done), `state == MERGED` (gc)   | `cdd-worktree-done`, `cdd-worktree-gc`         |
 | `default-branch`                             | `git symbolic-ref refs/remotes/origin/HEAD`                  | `cdd-worktree-default-branch`, `/cdd-pre-pr` §0, `/cdd-merge-base` §0 |
 
-Every pinned verb has a caller, so a project on a non-GitHub code host can open, update and process a PR through CDD via its adapter; with no adapter installed the prompts stop or skip with one line naming `/cdd-retrofit`. `/cdd-process-pr` takes the newest **open** entry of `pr-for-branch`, and when `pr-comments` omits `viewer` it filters nothing on authorship and leaves already-answered threads for its triage checkpoint to drop, rather than asking `gh` who the user is on a system that may not be GitHub.
+Every pinned verb has a caller, so a project on a non-GitHub code host can open, update and process a PR through CDD via its adapter; with no adapter installed the prompts stop or skip with one line naming `/cdd-retrofit`. `/cdd-process-pr` takes the newest **open** entry of `pr-for-branch`.
 
 One `gh` call stays direct on purpose: the "file an issue on the CDD repo" offer in `/cdd-pre-pr` §7 and `/cdd-process-pr` §5 is `gh issue create --repo drabaioli/cdd`, because it always targets CDD upstream on GitHub — routing it through the project's tracker adapter would file a CDD bug in the project's own tracker (its Jira, say).
 
@@ -249,7 +249,7 @@ Replaces the PR's whole description with `B`; an empty or missing body is a usag
  "comments":[{"id":"…","author":"rev","created_at":"…Z","body":"…"}]}
 ```
 
-Everything `/cdd-process-pr` reads today, in one call. `threads` are inline review threads with their resolution state; a thread's `id` is the reply target for `pr-reply --to`, and `line` is omitted when the backend reports none (an outdated thread). `reviews` holds only reviews with a non-empty body. `comments` are top-level PR comments. `viewer` is the authenticated account, so "skip a thread whose latest comment is mine" works on any backend; it is omitted when it cannot be derived.
+All the review feedback `/cdd-process-pr` needs, in one call. `threads` are inline review threads with their resolution state; a thread's `id` is the reply target for `pr-reply --to`, and `line` is omitted when the backend reports none (an outdated thread). `reviews` holds only reviews with a non-empty body. `comments` are top-level PR comments. `viewer` is the authenticated account, omitted when it cannot be derived; no shipped command reads it.
 
 ### `pr-reply <pr> [--to <thread-id>] --body B` → object
 
