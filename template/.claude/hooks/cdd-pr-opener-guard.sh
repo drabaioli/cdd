@@ -75,7 +75,7 @@ esac
 
 chain=$'[;&|<>`\n\r]|\\$[({]'
 if [[ "$cmd" =~ $chain ]]; then
-  decide deny "$name runs one command per call: no ; & | redirect, \$( \${ or backtick."
+  decide deny "$name runs one command per call: no ; & | > < \$( \${ backtick or line break, even inside quotes."
 fi
 # Options that write a file, or read one outside the repo.
 if [[ "$bare" =~ (^|[[:space:]])--(output|no-index) ]]; then
