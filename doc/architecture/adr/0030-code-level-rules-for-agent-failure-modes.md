@@ -1,6 +1,7 @@
 # 0030: Code-level rules aimed at agent failure modes
 
-**Status:** Accepted; amended 2026-12-25 (the helpers rule extends a helper with the same job, #215)
+**Status:** Accepted; amended 2026-12-25 (the helpers rule extends a helper with the same job, #215); amended
+2027-01-02 (the template ships a starter coding standard, #243)
 
 ## Context
 
@@ -55,7 +56,17 @@ reaches every setup.
    different job its own, and leaves unrelated duplicates alone.
 4. **Plainly worded**, each rule scoped: no emphasis, no "never".
 5. **Language-specific rules** live in the project's linter config and coding standard, never in
-   the generic set.
+   "Writing changes". The template ships a starter coding standard: general rules on names,
+   comments, types and formatting, taken from standards already in use, with room for the
+   project's language rules. Point 2's bar does not apply to it, because it is the project's file
+   to change or cut, and sessions open it to write or review code instead of carrying it in every
+   context. It is not the catalogue rejected below: it holds concrete conventions a reviewer can
+   check on a line of code, not principles such as SOLID, and stays at about one page. What
+   "Writing changes" covers stays out of it.
+6. **A project has one standard.** `/cdd-retrofit` adds the starter only where a project has none. A
+   project's own standard, under any file name, gains the rules it lacks, in its own wording; where
+   the two disagree the project's rule stays, because it was chosen for that project. Later changes
+   to the starter are carried into whichever file `CLAUDE.md` links.
 
 ## Rejected alternatives
 
@@ -76,6 +87,9 @@ reaches every setup.
   output styles, the shorter system prompt and the SDK default.
 - Emphatic or absolute wording: over-applied (Context).
 - A line per command: `CLAUDE.md` already reaches every session (ADR 0026).
+- Loading the starter through a path-scoped rule in `.claude/rules/`: the template cannot know a
+  project's source paths, and such a rule does not load for an edit made through the shell (Claude
+  Code memory docs, read 2027-01-02).
 
 ## Consequences
 
