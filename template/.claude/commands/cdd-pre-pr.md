@@ -83,7 +83,7 @@ Check the requirements criterion by criterion: name any the diff does not satisf
 
 - **Architecture docs** (`doc/architecture/`): if module structure, data flow, key interfaces, threading model, or external boundaries changed.
 - **Feature docs** (`doc/features/`): if user-visible behaviour changed or a new feature landed, update or add the relevant doc.
-- **CLAUDE.md**: if build commands or top-level constraints changed. Up to date includes not having grown: apart from build commands and pointers, each line the diff adds is a rule a future session would otherwise break. Move anything else to its owning doc, and drop detail a slash command already injects into the sessions that need it.
+- **CLAUDE.md**: if build commands or top-level constraints changed. Growth needs a reason: apart from build commands and pointers, each line the diff adds must be a rule a future session would otherwise break. Move anything else to its owning doc, and drop detail a slash command already injects into the sessions that need it.
 - **README.md**: if anything it states (quick start, layout, status, links) went stale.
 - **Roadmap** (`doc/knowledge_base/roadmap.md`):
   1. Tick newly completed checkboxes. Propose edits to other lines the change made wrong or obsolete; apply on approval. Never propose a line for work this branch already did.
