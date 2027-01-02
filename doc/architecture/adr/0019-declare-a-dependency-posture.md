@@ -1,6 +1,6 @@
 # 0019: Declare a dependency posture
 
-**Status:** Accepted
+**Status:** Accepted; amended 2027-01-02 (the project block may check versions and sync an environment; its logic is a runner gate, #194)
 
 ## Context
 
@@ -45,17 +45,20 @@ install what it needed: the prerequisites were scattered across a README sentenc
    installing Homebrew or a third-party apt repository). It is split into a CDD-owned part and a
    project block that `/cdd-bootstrap` and `/cdd-retrofit` fill with the bound adapters' tools and
    the project's toolchain, so `/cdd-retrofit`'s three-way merge carries a change to CDD's
-   required set to existing projects. Rejected: generating the script per project from a spec (a
+   required set to existing projects. The project block may define `project_check` (report a wrong
+   version or an environment out of sync) and `project_install` (fix it); CDD's part runs them once
+   every tool is present, never `project_install` under `--check`. Rejected: generating the script per project from a spec (a
    change to CDD's part would never reach a project already bootstrapped); a Brewfile (on Ubuntu
    it needs Linuxbrew and a C toolchain first, where apt is already there); mise (one more tool to
    install before anything else, and it cannot install the host's bash or `claude`); a
    devcontainer (needs a container runtime, while CDD's helpers live in the host's shell and
    `~/.cdd`).
-5. **The installer is tested by its own workflow, not a runner gate.** A path-filtered workflow
+5. **Real installs are tested by the installer's own workflow, not a runner gate.** A path-filtered workflow
    runs it on fresh Ubuntu and macOS runners, twice (the second run must install nothing), when it
    or the workflow changes. This is a deliberate exception to "the runner is the sole gate list"
    (§2.14, ADR 0013): the test installs packages on the host, so it cannot run in a local
-   `./scripts/ci.sh`, and the script rarely changes. The runner stubs `claude` on PATH for every
+   `./scripts/ci.sh`, and the script rarely changes. The project functions' logic can be tested with stubbed tools,
+   installing nothing, so that part is a runner gate (`install-deps`). The runner stubs `claude` on PATH for every
    gate, so no gate needs — or ever runs — the real CLI.
 6. **A `posture` gate keeps the declaration honest.** Every `command -v` under `tools/` carries a
    `# posture:` tag naming its posture, so a new probe's posture is a decision, not an accident;

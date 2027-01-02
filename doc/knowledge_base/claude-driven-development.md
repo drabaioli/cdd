@@ -323,7 +323,7 @@ Every external tool CDD uses has exactly one **posture**, and nothing silently d
 
 CDD's required set is `git`, bash >= 4, `claude` and `jq`. A missing required tool stops at install, at bootstrap, and at runtime before any side effect, never a quiet degrade, because a workflow that silently loses its record, its lane or its resume is worse than one that refuses. The per-tool assignment for the CDD repo itself lives in `doc/knowledge_base/engineering-practices.md`.
 
-Every CDD project carries an **install-dependencies script** (`scripts/install-deps.sh` in the template) that checks first and installs only what is missing: CDD's required set, the tools of the adapters the project binds, and the project's own build and test toolchain. CDD owns one part of it, which `/cdd-retrofit` upgrades like any template file, and the project owns the other, which `/cdd-bootstrap` and `/cdd-retrofit` fill. Reasoning: `doc/architecture/adr/0019-declare-a-dependency-posture.md`.
+Every CDD project carries an **install-dependencies script** (`scripts/install-deps.sh` in the template) that checks first and installs only what is missing: CDD's required set, the tools of the adapters the project binds, and the project's own build and test toolchain. CDD owns one part of it, which `/cdd-retrofit` upgrades like any template file, and the project owns the other, which `/cdd-bootstrap` and `/cdd-retrofit` fill. The project's part may also define `project_check` (report a wrong version or an environment out of sync) and `project_install` (fix it), run once every tool is present. Reasoning: `doc/architecture/adr/0019-declare-a-dependency-posture.md`.
 
 ### 2.19 Command extensions (`.cdd/extensions/`)
 
