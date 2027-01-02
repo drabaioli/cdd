@@ -20,9 +20,10 @@ One optional argument. Dispatch on its shape, trying the rows in order:
 | empty                               | **roadmap-driven**            | §3          |
 | `issue` or `issues`                 | **issue-driven**, browse      | §0b         |
 | every whitespace-separated token matches the tracker's `ref_pattern` | **issue-driven**, direct | §0b |
+| one or more tokens that each match `ref_pattern`, then a `:` and optional text (split at the first colon) | **issue-driven**, direct; the text is the **added scope** | §0b |
 | anything else                       | **intent-driven**             | §3-intent   |
 
-One task may come from several issues (`/cdd-next-step 97 12`). A mixed argument is intent-driven, with the whole string as the task prompt.
+One task may come from several issues (`/cdd-next-step 97 12`), with added scope after a colon (`/cdd-next-step 97 12: only the parser`); empty text adds none. Any other mix (`3 small fixes`, `216 only the parser` with no colon, `issue: only the parser`) is intent-driven, with the whole string as the task prompt.
 
 Every mode first runs §0a, §1 and §2; "Branches at" is where its own path starts. Issue-driven is intent-driven with the intent text taken from the issues (§0b). All modes share §4 onward; do not fork the flow beyond §0b, §1 and §3.
 
@@ -38,7 +39,7 @@ If one resolved, run `describe` and take `.ref_pattern` (an ERE) as the shape of
 <adapter> describe    # JSON on stdout; hermetic, so it needs no network and no credentials
 ```
 
-Use it only if the file is executable and `describe` exits 0, parses as JSON, reports `capability` `tracker`, and reports a `contract` this CDD supports (currently `1`). Otherwise the adapter is **installed but broken**: say so in **one line** naming its path, and **stop the command**. Do not try a lower rung. With nothing resolved there is no `ref_pattern`: the direct row never matches, and `issue` / `issues` still dispatches to §0b, which stops with the install line.
+Use it only if the file is executable and `describe` exits 0, parses as JSON, reports `capability` `tracker`, and reports a `contract` this CDD supports (currently `1`). Otherwise the adapter is **installed but broken**: say so in **one line** naming its path, and **stop the command**. Do not try a lower rung. With nothing resolved there is no `ref_pattern`: the direct rows never match, and `issue` / `issues` still dispatches to §0b, which stops with the install line.
 
 Resolution done only to classify the argument is **silent**.
 
@@ -70,7 +71,7 @@ Then continue with §0b (issue-driven mode) or §1.
 
 If the machine rung (`~/.cdd/adapters/tracker`) resolved, say so in one line before the first call.
 
-**Direct** (every token matched): read each item, in the order given, read-only (never assign, comment, or relabel): one `<adapter> issue-read <ref>` per token, passing each through unchanged. If any item's `state` is `closed`, say which is already closed and stop.
+**Direct**: read each item, in the order given, read-only (never assign, comment, or relabel): one `<adapter> issue-read <ref>` per reference, passing each through unchanged. If any item's `state` is `closed`, say which is already closed and stop.
 
 Several references mean one task. If the items describe unrelated work, say so and ask which to scope; do not fold them into one handoff.
 
@@ -85,7 +86,7 @@ The state records are the only exclusion source. Compare after stripping any lea
 
 Present the filtered list (number + title), let the user pick **one or more**, then read each as above.
 
-Use the items' titles + bodies + comments as the **intent text**, and continue with §1, then §3-intent. The references are carried forward only on the task's **state record** (§7), never in the branch name or a commit trailer.
+Use the items' titles + bodies + comments, plus any added scope (§0), as the **intent text**, so the overlap check, the multi-PR judgement and the Requirements cover both. Continue with §1, then §3-intent. The references are carried forward only on the task's **state record** (§7), never in the branch name or a commit trailer.
 
 ## 1. Read context
 
