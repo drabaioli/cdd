@@ -45,7 +45,7 @@ Work the plan's `## Approach` steps in order.
 
 ## 4. Update the docs
 
-Apply the plan's `## Doc and roadmap edits`: the architecture and feature docs, `CLAUDE.md` where the change alters what it describes, and the roadmap (ticking the completed checkbox and applying any pre-approved edits). A change is not done until the docs match it.
+Apply the plan's `## Doc and roadmap edits`: the architecture and feature docs, `CLAUDE.md` where the change alters what it describes, and the roadmap (ticking the completed checkbox and applying any pre-approved edits). A change is not done until the docs match it. An edit to `CLAUDE.md` states the rule and points to the doc that owns the detail; it never extends a list of what the project has or does.
 
 Rationale lives once: where the change touches a rule whose argument already has a home, shrink any other restatement of it to the rule plus a pointer there.
 

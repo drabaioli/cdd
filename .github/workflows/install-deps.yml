@@ -2,7 +2,8 @@ name: install-deps
 
 # Tests the install-dependencies script on fresh runners, only when it (or this
 # workflow) changes. Not a gate in scripts/ci.sh: it installs packages on the host, so it
-# cannot run in a local check run, and the script rarely changes (ADR 0019).
+# cannot run in a local check run, and the script rarely changes (ADR 0019). The script's
+# project functions are tested there, by the `install-deps` gate.
 on:
   push:
     branches: [main]

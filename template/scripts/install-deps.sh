@@ -4,7 +4,8 @@
 #
 # Usage: scripts/install-deps.sh [--check]
 #   (no argument)  install whatever is missing, then check again
-#   --check        only report what is missing: exit 1 if anything is, 0 otherwise
+#   --check        only report what is missing: exit 1 if anything is, or if the project's
+#                  own check fails, 0 otherwise
 #
 # Ubuntu (apt-get, through sudo unless already root) and macOS (Homebrew) are supported;
 # anywhere else it lists what is missing and how to install it. It never installs
@@ -14,7 +15,11 @@
 #
 # CDD's helpers refuse to run without git, bash >= 4, jq and claude (CDD process doc,
 # section 2.18). The project block below belongs to this project; everything else belongs
-# to CDD and changes with it, through /cdd-retrofit.
+# to CDD and changes with it, through /cdd-retrofit. The block may also define two optional
+# functions, run once every tool is present:
+#   project_check    report on stderr what is off (a wrong version, an environment out of
+#                    sync) and return non-zero
+#   project_install  fix it; runs when project_check fails, never under --check
 #
 # Plain bash 3.2 on purpose: on stock macOS it runs before any newer bash is installed.
 
@@ -65,6 +70,18 @@ present() {
 # bash 3.2's unbound-array quirk.
 ALL_TOOLS=("${CDD_TOOLS[@]}" ${PROJECT_TOOLS[@]+"${PROJECT_TOOLS[@]}"})
 
+# project_ready: the project block's optional project_check passes, if need be after its
+# project_install.
+project_ready() {
+  declare -F project_check >/dev/null || return 0
+  project_check && return 0
+  if [ "$CHECK_ONLY" -eq 0 ] && declare -F project_install >/dev/null; then
+    project_install && project_check && return 0
+  fi
+  echo "The project's own check (project_check, in this script's project block) did not pass." >&2
+  return 1
+}
+
 missing_tools() {
   local entry
   hash -r 2>/dev/null
@@ -81,6 +98,7 @@ $(missing_tools)
 EOF
 
 if [ ${#MISSING[@]} -eq 0 ]; then
+  project_ready || exit 1
   echo "All dependencies present."
   exit 0
 fi
@@ -182,6 +200,7 @@ $(missing_tools)
 EOF
 
 if [ ${#STILL[@]} -eq 0 ] && [ "$status" -eq 0 ]; then
+  project_ready || exit 1
   echo "All dependencies present."
   exit 0
 fi

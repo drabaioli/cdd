@@ -57,9 +57,10 @@
 #     bootstrap gates' scaffold commits need neither a preconfigured identity —
 #     the workflow no longer sets one — nor the caller's signing config.
 #   - `claude` is stubbed on PATH for every gate: install and the bootstrap script
-#     refuse without one, and no gate may run the real CLI. The install-deps script is
-#     not a gate (it installs packages on the host); its own path-filtered workflow
-#     tests it (ADR 0019).
+#     refuse without one, and no gate may run the real CLI. Real runs of the
+#     install-deps script are not a gate (they install packages on the host); its own
+#     path-filtered workflow does them, and the `install-deps` gate tests only its project
+#     functions, with stubbed tools (ADR 0019).
 #   - The gates that bootstrap a real tree also get a throwaway HOME, so the
 #     per-repo marker a bootstrap writes (~/.cdd/handoffs/<repo>/repo.json) lands
 #     in the scratch dir instead of the caller's home.
@@ -94,6 +95,7 @@ GATES=(
   "transitional||transitional markers: each names its removal issue, none in template/, no retired seam token"
   "staging||gate commands stage by name: no git add -A/--all/. in a command's or agent's shell blocks"
   "posture||every command -v in tools/ declares its dependency posture; the required-tools blocks and the install-deps scripts agree"
+  "install-deps||install-deps.sh's optional project_check and project_install: when each runs, output and exit code (stubbed tools, nothing installed)"
   "practices||every Enforced row of the engineering-practices contract names a gate this runner registers"
   "practices-contract|jq|the shipped practices checker's own contract: invocation, failure modes, a bootstrapped tree"
   "test-guard|jq|the shipped test-guard hook: an edit to an existing test the plan does not name prompts; new tests, named tests and other files pass"
@@ -185,6 +187,10 @@ gate_staging() {
 
 gate_posture() {
   ./scripts/posture-check.sh
+}
+
+gate_install_deps() {
+  ./scripts/install-deps-assert.sh
 }
 
 gate_practices() {
