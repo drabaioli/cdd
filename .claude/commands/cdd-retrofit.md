@@ -101,6 +101,7 @@ Group the `auto-merged` entries apart from the rest. A `no-op` entry writes noth
 - capability bindings (section 2.6) — already asked before classification;
 - recoverable binding shims that are hand-edited, missing from the old render, or bound against detection (section 4.4);
 - collisions with the project's own files: in install mode any but `.claude/settings.json` (section 3.3), in upgrade mode a new template file whose path the project already uses (section 4.4);
+- a document that may or may not be the project's own coding standard (section 4.4);
 - any change that would drop or weaken a step or checkpoint the project itself added or customised, **whatever outcome it would otherwise get**. CDD removing a step from a shipped command the project never touched is a routine `upgrade`;
 - anything else with no clear recommendation.
 
@@ -208,6 +209,7 @@ Walk every file in `$STAGE/render` and classify it (section 2.7), judging presen
 - **Absent in `$WT`** → batch entry `new`. Exception: a `.cdd/<capability>` binding is copied only under its own approval, and never over an existing one (section 2.6).
 - **`scripts/install-deps.sh`** → fill its project block first, as section 4.4's "Added files" worked example says; it then joins the batch as `new (filled: project tools)`, or is a judgement call when the target has its own installer.
 - **`.claude/settings.json` present in `$WT`** → batch entry `settings union`: merge the `permissions.allow` arrays and the `permissions.deny` arrays (each a union), and add the template's `hooks.PreToolUse` entries the project lacks, keeping its own. The merged result must still parse (`jq empty`); if it does not, ask. If the project allows `WebFetch` outright, put one line under the entry saying this pre-approves every session's fetches, not only the researcher's.
+- **The coding standard** → section 4.4's "Starter coding standard" rule, before the other bullets; a `CLAUDE.md` collision below proposes its row and read-before-coding line under the same rule.
 - **Any other file present in `$WT`** (collision — typically `CLAUDE.md`, sometimes `doc/` files) → ask:
   - `CLAUDE.md`: keep the project's existing content; propose adding the CDD pieces it lacks (the Key references table rows for `doc/`, and the Workflow section referencing `/cdd-next-step`, `/cdd-pre-pr`, `/cdd-merge-base`). Show the proposed result.
   - Anything else: show both versions and propose the merge; the user decides.
@@ -311,7 +313,7 @@ If it fails, the old render has no shim (section 4.4's "file absent in old rende
 
 Every file the template ships is compared, in one of two sets:
 
-- **Project-owned** — the template files a project fills with its own content: `CLAUDE.md`, `doc/knowledge_base/roadmap.md`, `doc/knowledge_base/engineering-practices.md`, `doc/knowledge_base/project-overview.md`.
+- **Project-owned** — the template files a project fills with its own content: `CLAUDE.md`, `doc/knowledge_base/roadmap.md`, `doc/knowledge_base/engineering-practices.md`, `doc/knowledge_base/project-overview.md`, `doc/knowledge_base/coding-standard.md`.
 - **CDD-managed** — every other file the template ships. Today that is `.claude/commands/*.md`, `.claude/agents/*.md`, `.claude/hooks/*.sh`, `.claude/settings.json`, `.claude/cdd-helper-needs`, the four `index.md` files under `doc/`, `doc/architecture/adr/0000-template.md`, `doc/features/feature-template.md` and `scripts/practices-check.sh`, and the target's `.cdd/tracker` / `.cdd/code-host` shims, under the binding-shim rule below. A file the template adds later joins this set by default.
 
 (The worktree helper is in neither set: it is installed per machine.)
@@ -377,6 +379,15 @@ Exit 0 is a clean merge. On any other exit (a conflict, or a file that does not 
 
 - **A both-changed one never auto-merges.** It is a judgement call: carry the template's change (old → current render) into the project's version, adapted to its wording. A clean `git merge-file` result is a fair first draft; a conflict there is not by itself a reason to ask. Ask only when there is no clear way to carry the change over. Exception: a template change that touches only skeleton text the project has since replaced (a placeholder it filled, or the pre-filled bootstrap phase its roadmap no longer has) carries nothing: list it in the batch as `no-op: <why>`, or, when in doubt, as a judgement call.
 - **Section 4.6 does not assess them.**
+
+**Starter coding standard** (`doc/knowledge_base/coding-standard.md`; why: ADR 0030). In both modes, before classifying it, look in `$WT` for a coding standard of the project's own, under any file name: a document setting its naming, comment or style rules, linked from `CLAUDE.md`, under its docs, or in `.claude/rules/` (follow symlinks). Skip the look when `$WT` already holds the starter (the path is in both the old render and `$WT`). A linter or formatter config is not one, nor is a `CLAUDE.md` line that only mentions a standard. Unclear whether a document is one → ask.
+
+- **None found** → classify the starter like any other file: `new` when it is absent from the old render (upgrade) or from `$WT` (install), else the table's row, "file absent in target" included.
+- **Found** → keep theirs, and:
+  - skip the starter on every row, "file absent in target" included, on this and every later upgrade;
+  - write every template line that names the starter (`CLAUDE.md`'s Key references row and read-before-coding line, the `doc/knowledge_base/index.md` line, the roadmap's language-rules task) with their file's path instead; where the target already names theirs, keep it;
+  - if `CLAUDE.md` does not link theirs, add the link, as a judgement call;
+  - name the starter rules theirs lacks in the section 5 summary, and write them nowhere in the project. Only in install mode, when the starter is absent from the old render, or when its text changed between the old and current renders.
 
 **CDD sections of `CLAUDE.md`.** They are `## Talking to the human`, `## Writing changes` and `## Workflow`; when the template's `CLAUDE.md` gains a CDD section, add its heading here. Only for a both-changed `CLAUDE.md`: split the old render, current render and target at `## ` heading lines outside code fences, each section running to the next heading, matched by exact heading text. Each CDD section goes through the table above as a CDD-managed file would (merge, backend-swap check, section 4.6). One in the old render whose heading the target lacks takes the "file absent in target" row; one absent from the old render is `new`, inserted after the section preceding it in the current render, or at the end if the project lacks that one. The rest of the file — title, preamble, every other section — is compared with the CDD sections removed from all three, under the project-owned rule above (ADR 0027).
 
@@ -444,6 +455,7 @@ Print a closing report, following "Talking to the human" in `CLAUDE.md`. It give
 - every file behind the template, with its reason;
 - every added file that still holds `<...>` placeholders or provisional status markers, for the user to finish;
 - each capability binding missing or declined, the environment variables a bound backend needs, and, if `~/.cdd/tools/adapters/<capability>/<backend>.sh` is missing on this machine, that the capability stops until `./tools/cdd-worktree.sh install` runs in the CDD repo;
+- the starter coding-standard rules the project's own standard lacks (section 4.4);
 - tools left out of `scripts/install-deps.sh` for want of a package name;
 - each upstream candidate (section 4.6), with its destination;
 - every legacy-sweep hit (section 4.5), patched or left alone;

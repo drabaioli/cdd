@@ -52,7 +52,7 @@ Slot these into the phases above where they fit — usually spread across the ea
 - Set up CI: build + tests on every PR.
 - Add linting and a format check (and a pre-commit hook if wanted).
 - Add static analysis (and a security scanner where the language has one) and a duplicate-block check on the diff.
-- Establish coding guidelines (under `doc/knowledge_base/`), if the language or team needs them.
+- Add the language's own rules to the coding standard (`doc/knowledge_base/coding-standard.md`).
 - Add unit tests; add integration tests once there are module boundaries worth crossing.
 - Add mutation testing once the test suite is substantial.
 - Declare the test paths in the engineering-practices contract, so the test guard holds existing tests.

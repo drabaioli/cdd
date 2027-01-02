@@ -63,6 +63,13 @@ check_links doc/index.md
 check_links doc/knowledge_base/project-overview.md
 check_links doc/knowledge_base/roadmap.md
 
+# 3a. The starter coding standard ships, and CLAUDE.md links it: that link is the only thing that
+# leads a session or the reviewer to it (ADR 0030).
+standard=doc/knowledge_base/coding-standard.md
+[[ -f "$standard" ]] || fail "$standard missing from the bootstrapped tree"
+grep -q "^|.*\`$standard\`" CLAUDE.md || fail "CLAUDE.md has no Key references row for $standard"
+pass "the coding standard ships and CLAUDE.md links it"
+
 # 4. .claude/commands/*.md and .claude/agents/*.md: no <...> tokens outside the whitelist.
 [[ -f "$WHITELIST" ]] || fail "whitelist not found at $WHITELIST"
 

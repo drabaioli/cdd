@@ -42,6 +42,7 @@ After bootstrap, the new project directory contains:
 │   └── knowledge_base/
 │       ├── project-overview.md               # project charter skeleton (what it is, goals, non-goals)
 │       ├── engineering-practices.md          # engineering-practices contract (enforced / upheld / expected)
+│       ├── coding-standard.md                # starter coding standard; add the project's language rules
 │       ├── roadmap.md                        # central workflow artifact, Phase 1 pre-filled
 │       └── index.md                          # explains the knowledge base
 └── scripts/
@@ -144,7 +145,7 @@ The script will:
 
 A few things you'll want to add or change as the project takes shape:
 
-- **A coding standard** under `doc/knowledge_base/`, referenced from `CLAUDE.md`. The template does not ship one and does not reserve a row for one in `CLAUDE.md`'s Key references table; add the row when you add the standard.
+- **The coding standard**, `doc/knowledge_base/coding-standard.md`. The template ships a starter covering names, comments, types and formatting; change what doesn't suit the project and add its language rules.
 - **Decision records** as ADRs under `doc/architecture/adr/` as you make significant structural, design or tooling choices; `doc/index.md` says when to write a new one and when to amend.
 - **Build and test commands** in `CLAUDE.md`'s Build & test only. Replace the `<build command>`-style placeholders with the actual commands; its check-runner line is the runner's one declaration, which CDD's commands read.
 - **A project step for a CDD command** in `.cdd/extensions/<command>.md`, never in the shipped command file (`CLAUDE.md`'s Workflow section says how, and how to install a shared one with `cdd-extensions`).

@@ -13,6 +13,7 @@
 | Feature documentation                       | `doc/features/index.md`                       |
 | Implementation roadmap                      | `doc/knowledge_base/roadmap.md`               |
 | Engineering practices                       | `doc/knowledge_base/engineering-practices.md` |
+| Coding standard                             | `doc/knowledge_base/coding-standard.md`       |
 
 Each doc directory keeps an `index.md` pointer list: read the index, then load only the documents you need. **`index.md` files are pointer lists only — content belongs in named subdocuments, not in the index itself.**
 **Rationale lives once.** A decision's reasoning goes in its ADR (`doc/architecture/adr/`), mechanics in code comments and `doc/architecture/`; everywhere else states the rule and points there.
@@ -30,7 +31,7 @@ Keep architecture and feature docs — and their indexes — current as part of 
 <- Required idioms (error handling type, ownership conventions)>
 <- Hard limits (no global mutable state, no blocking calls in X, etc.)>
 
-Once a coding standard exists, link it from the Key references table and reference it here.
+**Read `doc/knowledge_base/coding-standard.md` before writing code.** Add the project's language rules to it.
 
 **Code review scope:** <the changed files /cdd-pre-pr reviews, when not every changed source file — e.g. only *.cpp and *.hpp; delete this line to review them all>
 **Commit conventions:** <message format and trailers the sessions' commits follow — e.g. Conventional Commits; delete this line to follow the repo's recent history>

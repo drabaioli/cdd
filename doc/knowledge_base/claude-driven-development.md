@@ -56,9 +56,11 @@ Architecture decision records (ADRs, Nygard style: Title, Status, Context, Decis
 
 ### 2.5 Knowledge base (`doc/knowledge_base/`)
 
-Project metadata and history: the roadmap, the project overview, coding standards, the engineering-practices contract (§2.12) and investigation notes. Decisions go in ADRs instead (§2.3). Mostly append-only: investigation notes stay as written even when a later decision overturns their conclusion.
+Project metadata and history: the roadmap, the project overview, the coding standard, the engineering-practices contract (§2.12) and investigation notes. Decisions go in ADRs instead (§2.3). Mostly append-only: investigation notes stay as written even when a later decision overturns their conclusion.
 
 The **project overview** (`project-overview.md`) is the exception to append-only: a living charter, read first by a fresh session and kept current, that says what the project is, why it exists, what it does and explicitly does not do, its constraints and its architecture intentions. A **founding document**, by contrast, is the investigation that led to creating the project; after bootstrap it is *not* kept current but preserves the reasoning trail, while durable structural description migrates into `doc/architecture/`. `/cdd-bootstrap`, given a project description written beforehand, keeps it as the founding document, unchanged, only when the user says so (default no; ADR 0043). (This repo's own `claude-driven-development.md` is the special case where the founding document is also the shipped product, so it *is* kept current.)
+
+The **coding standard** (`coding-standard.md`) starts from the one the template ships: a page of language-neutral rules on names, comments, types and formatting. The project owns it, changes any rule and adds its own language rules; `CLAUDE.md` links it, and sessions read it before writing code. A project that already has a standard keeps its own (ADR 0030).
 
 ### 2.6 Handoff files (`~/.cdd/handoffs/<repo-name>/<branch>.md`)
 
@@ -649,7 +651,7 @@ Still deferred:
 
 ## 7. The template
 
-The template ships as a directory (`template/`) copied into a new project root by `tools/bootstrap-cdd-project.sh`: the `CLAUDE.md` skeleton, the seven lifecycle commands, the subagent definitions, the hooks, the settings, the doc skeletons, the two shipped scripts, and the baseline marker written at render time. The full contents are enumerated in `doc/features/template.md`; the bootstrapped tree layout and the bootstrap procedure, including the one-time helper install, are in `template/BOOTSTRAP.md`, which is itself not copied into the project. The bootstrapped tree ships no `tools/` directory, because the shell helpers are machine-global installs (§2.8). It may carry a `.cdd/` directory of capability bindings (§2.16) and of command extensions (§2.19), which the project writes or imports itself; the template ships no extension.
+The template ships as a directory (`template/`) copied into a new project root by `tools/bootstrap-cdd-project.sh`: the `CLAUDE.md` skeleton, the seven lifecycle commands, the subagent definitions, the hooks, the settings, the doc skeletons, the starter coding standard, the two shipped scripts, and the baseline marker written at render time. The full contents are enumerated in `doc/features/template.md`; the bootstrapped tree layout and the bootstrap procedure, including the one-time helper install, are in `template/BOOTSTRAP.md`, which is itself not copied into the project. The bootstrapped tree ships no `tools/` directory, because the shell helpers are machine-global installs (§2.8). It may carry a `.cdd/` directory of capability bindings (§2.16) and of command extensions (§2.19), which the project writes or imports itself; the template ships no extension.
 
 A project running CDD carries the "Built with CDD" badge in its README, so a reader can find the workflow it follows. The exact line ships in the template roadmap's README task (`template/doc/knowledge_base/roadmap.md`), which `/cdd-bootstrap` folds into a new project's roadmap; `/cdd-retrofit` adds it to an existing project's README. A project may remove it (ADR 0045).
 
