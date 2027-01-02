@@ -51,7 +51,7 @@ One call returns the inline review threads (with resolution state), the review s
 Process **only** what still needs action. Skip:
 
 - Resolved threads (`resolved`).
-- Threads whose last comment settles the one before it: "Addressed in `<sha>`", an answer to a question, or a decline with its reason. Judge by what it says, never by its author: reviewer and session may share an account. One that asks for a change, agrees to one ("yes, please do that") or disputes a reply ("no, it can't race; drop it") is open. If unsure, keep the thread and mark it in the triage plan as possibly already answered.
+- Threads whose last comment settles the one before it: "Addressed in `<sha>`", an answer that leaves nothing to change, or a decline with its reason. Judge by what it says, never by its author: reviewer and session may share an account. One that asks for a change, agrees to one ("yes, please do that") or disputes a reply ("no, it can't race; drop it") is open. If unsure, keep the thread and mark it in the triage plan as possibly already answered.
 - Review summaries and general comments already addressed (e.g. by a later commit or reply).
 
 If nothing is unresolved, report "no open review feedback to process" and stop.
