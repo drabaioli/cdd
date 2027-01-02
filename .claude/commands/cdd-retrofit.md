@@ -100,8 +100,8 @@ Group the `auto-merged` entries apart from the rest. A `no-op` entry writes noth
 - local hunks that swap in another backend — migrate into `.cdd/` (section 4.4);
 - capability bindings (section 2.6) — already asked before classification;
 - recoverable binding shims that are hand-edited, missing from the old render, or bound against detection (section 4.4);
-- collisions with the project's own files: in install mode any but `.claude/settings.json` (section 3.3), in upgrade mode a new template file whose path the project already uses (section 4.4);
-- a document that may or may not be the project's own coding standard (section 4.4);
+- collisions with the project's own files: in install mode any but `.claude/settings.json` (section 3.3), in upgrade mode a new template file whose path the project already uses (section 4.4); in neither mode the project's own coding standard (section 4.4);
+- a document that may or may not be the project's own coding standard, or which of several is (section 4.4);
 - any change that would drop or weaken a step or checkpoint the project itself added or customised, **whatever outcome it would otherwise get**. CDD removing a step from a shipped command the project never touched is a routine `upgrade`;
 - anything else with no clear recommendation.
 
@@ -340,7 +340,7 @@ For each file, with `old` = staged old render, `current` = staged current render
 | target != old, current == old | local customization, template unchanged | preserve; assess for upstreaming (4.6) |
 | target != old, current != old | both changed | three-way merge (below — as text, or as JSON for `.claude/settings.json`): clean → batch entry `auto-merged` with the merged result; conflict → ask: show both diffs and propose a merge that keeps the local intent while adopting the template improvement |
 | all equal | nothing to do | skip silently |
-| file absent in old render | newer than the project's baseline | add it as a new file — batch entry `new`, or a judgement call, per "Added files" below; if the target already has a file at that path, ask: show both — never write over it |
+| file absent in old render | newer than the project's baseline | add it as a new file — batch entry `new`, or a judgement call, per "Added files" below; if the target already has a file at that path, ask: show both — never write over it (its own coding standard: the rule below) |
 | file absent in target | project deleted it | ask: deliberate removal (respect it) or accident (restore)? |
 
 Merge a both-changed file without touching `$WT`:
@@ -380,13 +380,13 @@ Exit 0 is a clean merge. On any other exit (a conflict, or a file that does not 
 - **A both-changed one never auto-merges.** It is a judgement call: carry the template's change (old → current render) into the project's version, adapted to its wording. A clean `git merge-file` result is a fair first draft; a conflict there is not by itself a reason to ask. Ask only when there is no clear way to carry the change over. Exception: a template change that touches only skeleton text the project has since replaced (a placeholder it filled, or the pre-filled bootstrap phase its roadmap no longer has) carries nothing: list it in the batch as `no-op: <why>`, or, when in doubt, as a judgement call.
 - **Section 4.6 does not assess them.**
 
-**Coding standard** (why: ADR 0030). A project has one, under any file name, linked from `CLAUDE.md`'s Coding standard row. The template's is `doc/knowledge_base/coding-standard.md`.
+**Coding standard** (why: ADR 0030). A project has one, under any file name, linked from `CLAUDE.md`'s Coding standard row. The template's is `doc/knowledge_base/coding-standard.md`. In every mode, where the project's rule and the template's disagree, the project's stays and the section 5 summary says so; and when the project's standard is another file, every template line that names the template's file points at theirs, the Coding standard row included.
 
-- **Install**: look for the project's own: a document setting naming, comment or style rules, linked from `CLAUDE.md`, in its docs or in `.claude/rules/`. A linter config is not one. Unsure → ask.
-  - **None** → add the template's, as `new`.
-  - **Found** → don't add the template's. As a judgement call, add to theirs the rules it lacks, in its own wording and structure; where the two disagree, theirs stays, and the section 5 summary says so. Point the Coding standard row, and every other template line that names the template's file, at theirs.
+- **Install**: look for the project's own: a document setting naming, comment or style rules, linked from `CLAUDE.md`, in its docs or in `.claude/rules/`. A linter config is not one. Unsure, or several → ask which.
+  - **None** → add the template's, as `new`; if another kind of document sits at its path, ask.
+  - **Found** → don't add the template's. As a judgement call, add to theirs the rules it lacks, in its own wording and structure.
 - **Upgrade, no starter in the old render** `TRANSITIONAL(#261)`: do as for install.
-- **Any other upgrade**: put the file the row links through the table above in place of the template's path, as a project-owned file. A rule the project removed stays out. No row, or no file there → the "file absent in target" row.
+- **Any other upgrade**: put the file the row links through the table above in place of the template's path, as a project-owned file. A rule the project removed stays out. No row, or no file there → use the file at the template's path and propose the row; no file there either → the "file absent in target" row.
 
 **CDD sections of `CLAUDE.md`.** They are `## Talking to the human`, `## Writing changes` and `## Workflow`; when the template's `CLAUDE.md` gains a CDD section, add its heading here. Only for a both-changed `CLAUDE.md`: split the old render, current render and target at `## ` heading lines outside code fences, each section running to the next heading, matched by exact heading text. Each CDD section goes through the table above as a CDD-managed file would (merge, backend-swap check, section 4.6). One in the old render whose heading the target lacks takes the "file absent in target" row; one absent from the old render is `new`, inserted after the section preceding it in the current render, or at the end if the project lacks that one. The rest of the file — title, preamble, every other section — is compared with the CDD sections removed from all three, under the project-owned rule above (ADR 0027).
 
