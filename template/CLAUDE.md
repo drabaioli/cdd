@@ -57,7 +57,7 @@ The individual gates the runner should call:
 scripts/practices-check.sh <check runner command>
 ```
 
-`scripts/install-deps.sh` installs what the project needs, CDD's required tools included (`--check` only reports); add a tool to its project block when the project starts needing one.
+`scripts/install-deps.sh` installs what the project needs, CDD's required tools included (`--check` only reports); add a tool to its project block when the project starts needing one, or define `project_check` and `project_install` there to check versions or sync an environment.
 
 Keep the runner the **single source of the gate sequence**: CI delegates to it — whole, or fanned out one job per gate over its `list` mode when gates are slow — and CDD's commands (`/cdd-pre-pr`, `/cdd-merge-base`, `/cdd-implement`, `/cdd-small-change`) run the runner named in this block, its one declaration, so a gate is never listed twice. A missing tool fails its gate, never skips it. Every runner has the `list` mode and runs one gate by name; `scripts/practices-check.sh` (CDD's, do not edit) reads that list to check `doc/knowledge_base/engineering-practices.md`.
 
