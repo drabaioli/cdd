@@ -42,7 +42,7 @@ A CDD-repo-only slash command (`.claude/commands/cdd-retrofit.md`, not shipped i
 
 Both modes also propose the project's **capability bindings** (`.cdd/tracker`, `.cdd/code-host`): detected from the target's origin host and from Jira-key-shaped branch names or commit subjects, shown with their evidence, and written through the bootstrap script's stage render under per-file approval. A new binding never overwrites an existing one; upgrade mode refreshes an existing shim's text when CDD's has changed, keeping its backend, and asks when the shim was hand-edited or its backend disagrees with detection. A backend CDD ships no adapter for gets no binding, said in one line.
 
-Both modes give a project with no coding standard the starter one. A project that has its own, under any file name, keeps it: the starter is not added, `CLAUDE.md` links the project's file, and the summary names the starter rules it lacks (ADR 0030).
+Install gives a project with no coding standard the starter one. A project that has its own, under any file name, keeps it and gains the rules it lacks, as a judgement call; where the two disagree the project's rule stays and the summary says so. `TRANSITIONAL(#261)`: an upgrade from before the starter does the same. Later upgrades carry changes to the starter into whichever file `CLAUDE.md` links (ADR 0030).
 
 Both modes also add the Built with CDD badge to the project's README, unless it is already there, the README's history shows it was removed, or there is no Markdown README; no README is created (process doc §7).
 

@@ -63,9 +63,10 @@ reaches every setup.
    context. It is not the catalogue rejected below: it holds concrete conventions a reviewer can
    check on a line of code, not principles such as SOLID, and stays at about one page. What
    "Writing changes" covers stays out of it.
-6. **An existing standard wins.** `/cdd-retrofit` keeps a project's own coding standard, under any
-   file name, does not add the starter, and names the starter rules it lacks. Two standards could
-   contradict each other, and the project's was chosen for it.
+6. **A project has one standard.** `/cdd-retrofit` adds the starter only where a project has none. A
+   project's own standard, under any file name, gains the rules it lacks, in its own wording; where
+   the two disagree the project's rule stays, because it was chosen for that project. Later changes
+   to the starter are carried into whichever file `CLAUDE.md` links.
 
 ## Rejected alternatives
 
