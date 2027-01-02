@@ -44,15 +44,15 @@ One call returns the inline review threads (with resolution state), the review s
 "$CODE_HOST" pr-comments NUMBER
 ```
 
-`threads[]` carry `id` (the reply target for step 7), `resolved`, `outdated`, `path`, `line` (absent when outdated) and `comments[]` with each `author`; `reviews[]` are the non-empty summary bodies; `comments[]` are the general conversation comments; `viewer` is who the adapter acts as, when it can tell. If `pr-comments` is not in `describe.verbs` (or it exits 3), say in one line that this code host's adapter cannot read review feedback, and stop. Any other failure → say so in one line, quoting the adapter's error line, and stop.
+`threads[]` carry `id` (the reply target for step 7), `resolved`, `outdated`, `path`, `line` (absent when outdated) and `comments[]` with each `author`; `reviews[]` are the non-empty summary bodies; `comments[]` are the general conversation comments. If `pr-comments` is not in `describe.verbs` (or it exits 3), say in one line that this code host's adapter cannot read review feedback, and stop. Any other failure → say so in one line, quoting the adapter's error line, and stop.
 
 ## 3. Scope: only unresolved / open feedback
 
 Process **only** what still needs action. Skip:
 
 - Resolved threads (`resolved`).
-- Threads whose last comment is your own reply (last `comments[].author` equals `viewer`). If the adapter omits `viewer`, say so in one line, skip nothing on authorship, and mark those threads in the triage plan as possibly already answered.
-- Comments already addressed (e.g. by a later commit or reply).
+- Threads whose last comment settles the one before it: "Addressed in `<sha>`", an answer to a question, or a decline with its reason. Judge by what it says, never by its author: reviewer and session may share an account. One that asks for a change, agrees to one ("yes, please do that") or disputes a reply ("no, it can't race; drop it") is open. If unsure, keep the thread and mark it in the triage plan as possibly already answered.
+- Review summaries and general comments already addressed (e.g. by a later commit or reply).
 
 If nothing is unresolved, report "no open review feedback to process" and stop.
 
